@@ -206,7 +206,7 @@ loginForm.addEventListener("submit", async (e) => {
     }
 
     showAlert("Berhasil masuk! Mengalihkan...", "success");
-    window.location.href = "app.html";
+    window.location.href = "stores.html";
   } catch (err) {
     console.error("Login error:", err);
     if (err?.code === "custom/username-not-found") {

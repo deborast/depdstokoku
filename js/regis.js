@@ -153,6 +153,6 @@ regisForm.addEventListener("submit", async (e) => {
 
 onAuthStateChanged(auth, (user) => {
   if (user && user.emailVerified && !isSubmitting) {
-    window.location.href = "app.html";
+    window.location.href = "stores.html";
   }
 });

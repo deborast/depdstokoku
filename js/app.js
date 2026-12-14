@@ -118,12 +118,13 @@ document.querySelectorAll(".nav-item").forEach((btn) => {
 
 setActivePage(localStorage.getItem("stokoku_last_page") || "dashboard");
 
-// --- Tombol Ganti Toko (akan disambungkan ke pilih-toko.html di DEP-2) ---
-function handleSwitchStore() {
-  showToast("Halaman Pilih Toko & Tambah Cabang akan dihubungkan pada tiket DEP-2.");
+// --- Tombol Ganti Toko ---
+const savedStoreName = localStorage.getItem("stokoku_active_store_name");
+const badgeEl = document.getElementById("active-store-badge");
+
+if (badgeEl && savedStoreName) {
+  badgeEl.textContent = `Toko: ${savedStoreName}`;
 }
-document.getElementById("btn-switch-store").addEventListener("click", handleSwitchStore);
-document.getElementById("btn-switch-store-mini").addEventListener("click", handleSwitchStore);
 
 // --- Logout ---
 document.getElementById("btn-logout").addEventListener("click", async () => {

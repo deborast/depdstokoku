@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StokoKu — Pilih Toko</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['"Plus Jakarta Sans"', 'sans-serif'] },
+          colors: {
+            brand: {
+              50: '#EEF4FF',
+              100: '#DCE8FF',
+              500: '#2563EB',
+              600: '#155DFC',
+              700: '#104AD1'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    @keyframes popToast {
+      0% {
+        opacity: 0;
+        transform: translateY(-14px) scale(0.95);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+    .animate-pop-toast {
+      animation: popToast 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-[#F8FAFC] font-sans text-slate-900 flex flex-col">
+
+  <!-- Floating Pop-up Toast (Tidak menggeser layout halaman) -->
+  <div id="toast-popup"
+    class="hidden fixed top-5 right-5 z-[60] max-w-sm w-[calc(100%-2.5rem)] sm:w-auto bg-white rounded-2xl shadow-[0_14px_34px_-8px_rgba(15,23,42,0.18)] border border-slate-200/90 px-4 py-3 flex items-center gap-3 animate-pop-toast">
+    <div id="toast-icon-wrap" class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-emerald-50 text-emerald-600">
+      <i id="toast-icon" data-lucide="sparkles" class="w-4 h-4"></i>
+    </div>
+    <p id="toast-message" class="text-xs font-semibold text-slate-700 leading-snug pr-1"></p>
+    <button id="btn-close-toast" type="button" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg transition">
+      <i data-lucide="x" class="w-3.5 h-3.5"></i>
+    </button>
+  </div>
+
+  <!-- Top Navbar -->
+  <header class="w-full bg-white border-b border-slate-200/80 px-6 py-3.5 flex items-center justify-between sticky top-0 z-20">
+    <div class="flex items-center gap-2.5">
+      <div class="w-8 h-8 rounded-lg bg-brand-600 text-white flex items-center justify-center shadow-sm shadow-brand-600/25">
+        <i data-lucide="box" class="w-4 h-4 stroke-[2.3]"></i>
+      </div>
+      <span class="text-base font-extrabold tracking-tight text-slate-900">STOKOKU</span>
+    </div>
+
+    <button id="btn-logout" type="button"
+      class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-red-600 px-3 py-1.5 rounded-lg hover:bg-red-50 transition">
+      <i data-lucide="log-out" class="w-4 h-4"></i>
+      <span>Keluar</span>
+    </button>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 flex flex-col items-center justify-center px-4 py-12">
+    <div class="text-center mb-10">
+      <p class="text-[11px] font-bold uppercase tracking-widest text-brand-600 mb-1.5">Akun Pemilik</p>
+      <h1 id="greeting-name" class="text-3xl font-extrabold text-slate-900 tracking-tight">Halo, ...</h1>
+      <p class="text-sm text-slate-500 mt-1.5">Pilih toko yang ingin Anda kelola hari ini</p>
+    </div>
+
+    <!-- Grid Kartu Toko (Max 5: 3 di atas, 2 di bawah ala Netflix) -->
+    <div id="stores-container" class="w-full max-w-[820px] flex flex-wrap items-stretch justify-center gap-6">
+      <div class="text-sm text-slate-400 py-10">Memuat daftar toko...</div>
+    </div>
+  </main>
+
+  <!-- Modal Tambah / Edit Toko -->
+  <div id="store-modal" class="hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="w-full max-w-[480px] bg-white rounded-2xl shadow-2xl border border-slate-100 overflow-hidden">
+      <div class="px-6 pt-6 pb-4 border-b border-slate-100 flex items-start justify-between">
+        <div>
+          <h2 id="modal-title" class="text-lg font-bold text-slate-900">Tambah Toko Baru</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Lengkapi identitas toko yang ingin dikelola</p>
+        </div>
+        <button id="btn-close-modal" type="button" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="store-form" class="p-6 space-y-5">
+        <input type="hidden" id="edit-store-id" value="" />
+
+        <div>
+          <label for="store-name" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+            Nama Toko
+          </label>
+          <input id="store-name" type="text" required maxlength="40" placeholder="Contoh: Toko Mesin Jaya"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 transition" />
+        </div>
+
+        <div>
+          <label for="store-category" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+            Kategori Usaha
+          </label>
+          <select id="store-category"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 transition">
+            <option value="Peralatan & Mesin">Peralatan &amp; Mesin</option>
+            <option value="Plastik & Kemasan">Plastik &amp; Kemasan</option>
+            <option value="Sembako & Kelontong">Sembako &amp; Kelontong</option>
+            <option value="Fashion & Pakaian">Fashion &amp; Pakaian</option>
+            <option value="Makanan & Minuman">Makanan &amp; Minuman</option>
+            <option value="Elektronik">Elektronik</option>
+            <option value="Lainnya">Lainnya</option>
+          </select>
+        </div>
+
+        <div>
+          <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+            Warna Toko (10 Pilihan)
+          </span>
+          <div id="color-picker" class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <label class="cursor-pointer">
+              <input type="radio" name="store-color" value="blue" class="peer sr-only" checked />
+              <div class="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 peer-checked:border-blue-600 peer-checked:bg-blue-50 peer-checked:text-blue-700 transition">
+                <span class="w-3 h-3 rounded-full bg-[#155DFC] shrink-0"></span>
+                <span class="truncate">Blue</span>
+              </div>
+            </label>
+
+            <label class="cursor-pointer">
+              <input type="radio" name="store-color" value="purple" class="peer sr-only" />
+              <div class="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 peer-checked:border-violet-600 peer-checked:bg-violet-50 peer-checked:text-violet-700 transition">
+                <span class="w-3 h-3 rounded-full bg-[#7C3AED] shrink-0"></span>
+                <span class="truncate">Purple</span>
+              </div>
+            </label>
+
+            <label class="cursor-pointer">
+              <input type="radio" name="store-color" value="teal" class="peer sr-only" />
+              <div class="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 peer-checked:border-teal-600 peer-checked:bg-teal-50 peer-checked:text-teal-700 transition">
+                <span class="w-3 h-3 rounded-full bg-[#0D9488] shrink-0"></span>
+                <span class="truncate">Teal</span>
+              </div>
+            </label>
+
+            <label class="cursor-pointer">
+              <input type="radio" name="store-color" value="orange" class="peer sr-only" />
+              <div class="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 peer-checked:border-orange-500 peer-checked:bg-orange-50 peer-checked:text-orange-700 transition">
+                <span class="w-3 h-3 rounded-full bg-[#F97316] shrink-0"></span>
+                <span class="truncate">Orange</span>
+              </div>
+            </label>
+
+            <label class="cursor-pointer">
+              <input type="radio" name="store-color" value="pink" class="peer sr-only" />
+              <div class="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 peer-checked:border-pink-500 peer-checked:bg-pink-50 peer-checked:text-pink-700 transition">
+                <span class="w-3 h-3 rounded-full bg-[#EC4899] shrink-0"></span>
+                <span class="truncate">Pink</span>
+              </div>
+            </label>
+
+            <label class="cursor-pointer">
+              <input type="radio" name="store-color" value="rose" class="peer sr-only" />
+              <div class="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 peer-checked:border-rose-600 peer-checked:bg-rose-50 peer-checked:text-rose-700 transition">
+                <span class="w-3 h-3 rounded-full bg-[#E11D48] shrink-0"></span>
+                <span class="truncate">Rose</span>
+              </div>
+            </label>
+
+            <label class="cursor-pointer">
+              <input type="radio" name="store-color" value="emerald" class="peer sr-only" />
+              <div class="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 peer-checked:border-emerald-600 peer-checked:bg-emerald-50 peer-checked:text-emerald-700 transition">
+                <span class="w-3 h-3 rounded-full bg-[#059669] shrink-0"></span>
+                <span class="truncate">Emerald</span>
+              </div>
+            </label>
+
+            <label class="cursor-pointer">
+              <input type="radio" name="store-color" value="amber" class="peer sr-only" />
+              <div class="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 peer-checked:border-amber-500 peer-checked:bg-amber-50 peer-checked:text-amber-700 transition">
+                <span class="w-3 h-3 rounded-full bg-[#D97706] shrink-0"></span>
+                <span class="truncate">Amber</span>
+              </div>
+            </label>
+
+            <label class="cursor-pointer">
+              <input type="radio" name="store-color" value="indigo" class="peer sr-only" />
+              <div class="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 peer-checked:border-indigo-600 peer-checked:bg-indigo-50 peer-checked:text-indigo-700 transition">
+                <span class="w-3 h-3 rounded-full bg-[#4F46E5] shrink-0"></span>
+                <span class="truncate">Indigo</span>
+              </div>
+            </label>
+
+            <label class="cursor-pointer">
+              <input type="radio" name="store-color" value="slate" class="peer sr-only" />
+              <div class="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 peer-checked:border-slate-700 peer-checked:bg-slate-100 peer-checked:text-slate-800 transition">
+                <span class="w-3 h-3 rounded-full bg-[#334155] shrink-0"></span>
+                <span class="truncate">Slate</span>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
+          <button id="btn-cancel-modal" type="button"
+            class="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition">
+            Batal
+          </button>
+          <button id="btn-save-store" type="submit"
+            class="px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-sm shadow-brand-600/25 flex items-center gap-1.5 transition disabled:opacity-60">
+            <i data-lucide="check" class="w-4 h-4"></i>
+            <span id="btn-save-text">Simpan Toko</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Konfirmasi Hapus Toko -->
+  <div id="delete-modal" class="hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="w-full max-w-[400px] bg-white rounded-2xl shadow-2xl border border-slate-100 p-6">
+      <div class="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center mb-4">
+        <i data-lucide="trash-2" class="w-5 h-5"></i>
+      </div>
+      <h3 class="text-base font-bold text-slate-900">Hapus Toko?</h3>
+      <p id="delete-modal-desc" class="text-xs text-slate-500 mt-1.5 leading-relaxed">
+        Semua data barang dan riwayat milik toko ini akan ikut terhapus permanen.
+      </p>
+      <div class="mt-6 flex items-center justify-end gap-2.5">
+        <button id="btn-cancel-delete" type="button"
+          class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition">
+          Batal
+        </button>
+        <button id="btn-confirm-delete" type="button"
+          class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition disabled:opacity-60">
+          Ya, Hapus
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    if (window.lucide) lucide.createIcons();
+  </script>
+  <script type="module" src="./js/stores.js"></script>
+</body>
+</html>
