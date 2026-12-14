@@ -6,6 +6,9 @@
   <title>StokoKu — Retail Management</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Library Trending: ApexCharts (Sparklines) & Canvas Confetti -->
+  <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -18,6 +21,7 @@
             brand: {
               50: '#EEF4FF',
               100: '#DCE8FF',
+              200: '#BFDBFE',
               500: '#2563EB',
               600: '#155DFC',
               700: '#104AD1'
@@ -34,56 +38,66 @@
     #main-wrapper {
       transition: margin-left 260ms cubic-bezier(0.4, 0, 0.2, 1);
     }
-
-    /* Tooltip disembunyikan saat expanded agar tidak menimbulkan scrollbar horizontal */
     .nav-tooltip {
       display: none;
       pointer-events: none;
     }
-
+    /* Custom thin scrollbar di dalam list agar rapi & tidak menggeser layout */
+    .custom-scrollbar {
+      scrollbar-gutter: stable;
+      scrollbar-width: thin;
+      scrollbar-color: #CBD5E1 transparent;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background-color: #CBD5E1;
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background-color: #94A3B8;
+    }
+    @keyframes popToast {
+      0% { opacity: 0; transform: translateY(-14px) scale(0.95); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .animate-pop-toast {
+      animation: popToast 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
     @media (min-width: 768px) {
-      body.sidebar-collapsed #sidebar {
-        width: 82px;
-      }
-      body.sidebar-collapsed #main-wrapper {
-        margin-left: 82px;
-      }
-      body.sidebar-collapsed #nav-scroll-area {
-        overflow: visible;
-      }
-      body.sidebar-collapsed .sb-hide-collapsed {
-        display: none !important;
-      }
-      body.sidebar-collapsed .sb-show-collapsed {
-        display: flex !important;
-      }
-      body.sidebar-collapsed .sb-brand-row {
-        justify-content: center;
-        padding-left: 0;
-        padding-right: 0;
-      }
-      body.sidebar-collapsed .nav-item {
-        justify-content: center;
-        padding-left: 0;
-        padding-right: 0;
-      }
-      body.sidebar-collapsed .nav-badge-expanded {
-        display: none;
-      }
-      body.sidebar-collapsed .nav-badge-collapsed {
-        display: inline-flex;
-      }
-      body.sidebar-collapsed #sidebar-toggle-icon {
-        transform: rotate(180deg);
-      }
+      body.sidebar-collapsed #sidebar { width: 82px; }
+      body.sidebar-collapsed #main-wrapper { margin-left: 82px; }
+      body.sidebar-collapsed #nav-scroll-area { overflow: visible; }
+      body.sidebar-collapsed .sb-hide-collapsed { display: none !important; }
+      body.sidebar-collapsed .sb-show-collapsed { display: flex !important; }
+      body.sidebar-collapsed .sb-brand-row { justify-content: center; padding-left: 0; padding-right: 0; }
+      body.sidebar-collapsed .nav-item { justify-content: center; padding-left: 0; padding-right: 0; }
+      body.sidebar-collapsed .nav-badge-expanded { display: none; }
+      body.sidebar-collapsed .nav-badge-collapsed { display: inline-flex; }
+      body.sidebar-collapsed #sidebar-toggle-icon { transform: rotate(180deg); }
       body.sidebar-collapsed .nav-item:hover .nav-tooltip,
-      body.sidebar-collapsed #btn-switch-store-mini:hover .nav-tooltip {
-        display: block;
-      }
+      body.sidebar-collapsed #btn-switch-store-mini:hover .nav-tooltip { display: block; }
     }
   </style>
 </head>
-<body class="bg-[#F8FAFC] text-slate-900 font-sans min-h-screen antialiased">
+<body class="bg-[#F2F5FB] text-slate-900 font-sans min-h-screen md:h-screen md:overflow-hidden antialiased">
+
+  <!-- Floating Pop-up Toast -->
+  <div id="toast-popup"
+    class="hidden fixed top-5 right-5 z-[70] max-w-sm w-[calc(100%-2.5rem)] sm:w-auto bg-white rounded-2xl shadow-[0_14px_34px_-8px_rgba(15,23,42,0.18)] border border-slate-200/90 px-4 py-3 flex items-center gap-3 animate-pop-toast">
+    <div id="toast-icon-wrap" class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-emerald-50 text-emerald-600">
+      <i data-lucide="sparkles" class="w-4 h-4"></i>
+    </div>
+    <p id="toast-message" class="text-xs font-semibold text-slate-700 leading-snug pr-1"></p>
+    <button id="btn-close-toast" type="button" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg transition">
+      <i data-lucide="x" class="w-3.5 h-3.5"></i>
+    </button>
+  </div>
 
   <!-- Backdrop Mobile Drawer -->
   <div id="mobile-backdrop" class="fixed inset-0 bg-slate-900/35 backdrop-blur-[1px] z-30 hidden md:hidden"></div>
@@ -92,7 +106,6 @@
   <aside id="sidebar"
     class="fixed inset-y-0 left-0 z-40 w-[264px] bg-white border-r border-slate-200/80 flex flex-col -translate-x-full md:translate-x-0 shadow-[4px_0_24px_-12px_rgba(15,23,42,0.06)]">
 
-    <!-- Tombol Toggle Collapse / Extend (Desktop) -->
     <button id="btn-toggle-sidebar" type="button" title="Sembunyikan / Perluas Navigasi"
       class="hidden md:flex items-center justify-center w-7 h-7 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-brand-600 hover:border-brand-200 hover:bg-brand-50 shadow-sm absolute -right-3.5 top-7 z-50 focus:outline-none transition">
       <i id="sidebar-toggle-icon" data-lucide="chevron-left" class="w-4 h-4 transition-transform duration-200"></i>
@@ -101,7 +114,7 @@
     <!-- Header Brand -->
     <div class="sb-brand-row h-20 px-6 flex items-center justify-between shrink-0">
       <div class="flex items-center gap-3 min-w-0">
-        <div class="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-md shadow-brand-600/25 shrink-0">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-brand-600/25 shrink-0">
           <i data-lucide="box" class="w-5 h-5 stroke-[2.2]"></i>
         </div>
         <div class="sb-hide-collapsed leading-tight truncate">
@@ -128,27 +141,23 @@
 
       <nav class="space-y-1">
         <button data-nav="dashboard" type="button"
-          class="nav-item relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/25 transition-all">
+          class="nav-item relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none transition-all">
           <span class="nav-indicator hidden absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-brand-600"></span>
           <i data-lucide="layout-grid" class="w-[18px] h-[18px] shrink-0"></i>
           <span class="sb-hide-collapsed truncate">Dashboard</span>
-          <span class="nav-tooltip absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-lg z-50">
-            Dashboard
-          </span>
+          <span class="nav-tooltip absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-lg z-50">Dashboard</span>
         </button>
 
         <button data-nav="kulakan" type="button"
-          class="nav-item relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/25 transition-all">
+          class="nav-item relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none transition-all">
           <span class="nav-indicator hidden absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-brand-600"></span>
           <i data-lucide="shopping-bag" class="w-[18px] h-[18px] shrink-0"></i>
           <span class="sb-hide-collapsed truncate">Input Kulakan</span>
-          <span class="nav-tooltip absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-lg z-50">
-            Input Kulakan
-          </span>
+          <span class="nav-tooltip absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-lg z-50">Input Kulakan</span>
         </button>
 
         <button data-nav="paket" type="button"
-          class="nav-item relative w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/25 transition-all">
+          class="nav-item relative w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none transition-all">
           <span class="nav-indicator hidden absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-brand-600"></span>
           <div class="flex items-center gap-3 min-w-0">
             <div class="relative shrink-0">
@@ -164,39 +173,31 @@
             class="nav-badge-expanded min-w-[22px] h-[22px] px-1.5 rounded-full bg-brand-600 text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0 opacity-40">
             0
           </span>
-          <span class="nav-tooltip absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-lg z-50">
-            Tracking Paket
-          </span>
+          <span class="nav-tooltip absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-lg z-50">Tracking Paket</span>
         </button>
 
         <button data-nav="inventaris" type="button"
-          class="nav-item relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/25 transition-all">
+          class="nav-item relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none transition-all">
           <span class="nav-indicator hidden absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-brand-600"></span>
           <i data-lucide="box" class="w-[18px] h-[18px] shrink-0"></i>
           <span class="sb-hide-collapsed truncate">Inventaris</span>
-          <span class="nav-tooltip absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-lg z-50">
-            Inventaris
-          </span>
+          <span class="nav-tooltip absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-lg z-50">Inventaris</span>
         </button>
 
         <button data-nav="rekap" type="button"
-          class="nav-item relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/25 transition-all">
+          class="nav-item relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none transition-all">
           <span class="nav-indicator hidden absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-brand-600"></span>
           <i data-lucide="wallet" class="w-[18px] h-[18px] shrink-0"></i>
           <span class="sb-hide-collapsed truncate">Rekap Finansial</span>
-          <span class="nav-tooltip absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-lg z-50">
-            Rekap Finansial
-          </span>
+          <span class="nav-tooltip absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-lg z-50">Rekap Finansial</span>
         </button>
 
         <button data-nav="kasbon" type="button"
-          class="nav-item relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/25 transition-all">
+          class="nav-item relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none transition-all">
           <span class="nav-indicator hidden absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-brand-600"></span>
           <i data-lucide="book-text" class="w-[18px] h-[18px] shrink-0"></i>
           <span class="sb-hide-collapsed truncate">Buku Kasbon</span>
-          <span class="nav-tooltip absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-lg z-50">
-            Buku Kasbon
-          </span>
+          <span class="nav-tooltip absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-lg z-50">Buku Kasbon</span>
         </button>
       </nav>
     </div>
@@ -215,48 +216,48 @@
           </div>
         </div>
         <div class="mt-3 pt-2.5 border-t border-brand-100/90">
-            <a href="stores.html" id="btn-switch-store"
+          <a href="stores.html" id="btn-switch-store"
             class="w-full flex items-center justify-between text-xs font-semibold text-brand-600 hover:text-brand-700 group focus:outline-none transition">
             <span>Ganti toko</span>
             <i data-lucide="arrow-right" class="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform"></i>
-            </a>
+          </a>
         </div>
       </div>
 
       <div class="sb-show-collapsed hidden justify-center">
         <a href="stores.html" id="btn-switch-store-mini"
-        class="relative w-11 h-11 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-sm hover:opacity-90 focus:outline-none transition">
-        <i data-lucide="store" class="w-5 h-5"></i>
-        <span id="store-mini-tooltip"
+          class="relative w-11 h-11 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-sm hover:opacity-90 focus:outline-none transition">
+          <i data-lucide="store" class="w-5 h-5"></i>
+          <span id="store-mini-tooltip"
             class="nav-tooltip absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-lg z-50">
             Ganti toko
-        </span>
+          </span>
         </a>
       </div>
     </div>
   </aside>
 
-  <!-- Area Konten Utama -->
-  <div id="main-wrapper" class="md:ml-[264px] min-h-screen flex flex-col">
+  <!-- Area Konten Utama (Locked Viewport di Desktop agar tidak geser antar halaman) -->
+  <div id="main-wrapper" class="md:ml-[264px] min-h-screen md:h-screen flex flex-col md:overflow-hidden">
     <!-- Topbar -->
-    <header class="sticky top-0 z-20 h-16 bg-white/85 backdrop-blur-md border-b border-slate-200/80 px-4 md:px-8 flex items-center justify-between">
+    <header class="sticky top-0 z-20 h-16 shrink-0 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 md:px-8 flex items-center justify-between">
       <div class="flex items-center gap-3">
         <button id="btn-open-mobile" type="button"
           class="md:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100 focus:outline-none transition">
           <i data-lucide="panel-left" class="w-5 h-5"></i>
         </button>
         <div>
-          <h1 id="page-title" class="text-base md:text-lg font-bold text-slate-900 leading-tight">Dashboard</h1>
-          <p id="page-subtitle" class="text-xs text-slate-500 hidden sm:block">Ringkasan operasional dan status stok cabang aktif</p>
+          <h1 id="page-title" class="text-base md:text-lg font-extrabold text-slate-900 leading-tight">Dashboard</h1>
+          <p id="page-subtitle" class="text-xs text-slate-500 hidden sm:block">Ringkasan aktivitas toko hari ini</p>
         </div>
       </div>
 
       <div class="flex items-center gap-3">
-        <div class="hidden sm:flex items-center gap-2.5 pr-3 border-r border-slate-200">
-          <div id="user-avatar" class="w-8 h-8 rounded-full bg-brand-50 text-brand-600 font-bold text-xs flex items-center justify-center border border-brand-100">
+        <div class="hidden sm:flex items-center gap-2.5 pr-3.5 border-r border-slate-200">
+          <div id="user-avatar" class="w-8 h-8 rounded-full bg-gradient-to-br from-slate-800 to-slate-950 text-white font-bold text-xs flex items-center justify-center shrink-0">
             -
           </div>
-          <div class="text-right leading-tight">
+          <div class="text-left leading-tight">
             <p id="topbar-user-name" class="text-xs font-bold text-slate-800">-</p>
             <p id="topbar-user-email" class="text-[11px] text-slate-400">-</p>
           </div>
@@ -271,41 +272,718 @@
     </header>
 
     <!-- Kontainer Halaman -->
-    <main id="app-content" class="flex-1 p-4 md:p-8 max-w-6xl w-full mx-auto">
-      <div class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs">
-        <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-100">
-          <div>
-            <span id="db-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-              <span id="db-badge-dot" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
-              <span id="db-badge-text">Memeriksa koneksi...</span>
-            </span>
-            <h2 id="view-heading" class="text-lg font-bold text-slate-900 mt-2">Halaman Dashboard</h2>
-            <p class="text-sm text-slate-500 mt-0.5">
-              Autentikasi, navigasi utama, dan isolasi database per cabang telah siap digunakan.
-            </p>
+    <main id="app-content" class="flex-1 px-4 md:px-8 py-5 w-full md:min-h-0 md:overflow-y-auto custom-scrollbar">
+
+      <!-- ==================== VIEW: DASHBOARD ==================== -->
+      <section id="view-dashboard" class="space-y-6">
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div class="bg-gradient-to-br from-[#2563EB] to-[#155DFC] text-white rounded-2xl p-5 shadow-[0_12px_28px_-10px_rgba(21,93,252,0.45)] flex items-start justify-between">
+            <div>
+              <p class="text-xs font-semibold text-blue-100">Paket Dikirim</p>
+              <p id="dash-paket-count" class="text-2xl font-extrabold mt-1.5">0</p>
+              <p class="text-[11px] font-medium text-blue-100/90 mt-2">Menunggu kedatangan</p>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm text-white flex items-center justify-center">
+              <i data-lucide="send" class="w-4 h-4"></i>
+            </div>
+          </div>
+
+          <div class="bg-gradient-to-br from-[#F59E0B] to-[#EA580C] text-white rounded-2xl p-5 shadow-[0_12px_28px_-10px_rgba(245,158,11,0.45)] flex items-start justify-between">
+            <div>
+              <p class="text-xs font-semibold text-amber-100">Stok Menipis</p>
+              <p id="dash-lowstock-count" class="text-2xl font-extrabold mt-1.5">0</p>
+              <p class="text-[11px] font-medium text-amber-100/90 mt-2">Perlu segera restok</p>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm text-white flex items-center justify-center">
+              <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+            </div>
+          </div>
+
+          <div class="bg-gradient-to-br from-[#10B981] to-[#0D9488] text-white rounded-2xl p-5 shadow-[0_12px_28px_-10px_rgba(16,185,129,0.45)] flex items-start justify-between">
+            <div>
+              <p class="text-xs font-semibold text-emerald-100">Penjualan Hari Ini</p>
+              <p id="dash-sales-today" class="text-2xl font-extrabold mt-1.5">Rp 0</p>
+              <p id="dash-sales-count" class="text-[11px] font-medium text-emerald-100/90 mt-2">0 transaksi tercatat</p>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm text-white flex items-center justify-center">
+              <i data-lucide="trending-up" class="w-4 h-4"></i>
+            </div>
+          </div>
+
+          <div class="bg-gradient-to-br from-[#8B5CF6] to-[#6D28D9] text-white rounded-2xl p-5 shadow-[0_12px_28px_-10px_rgba(124,58,237,0.45)] flex items-start justify-between">
+            <div>
+              <p class="text-xs font-semibold text-violet-100">Total Jenis Barang</p>
+              <p id="dash-total-items" class="text-2xl font-extrabold mt-1.5">0</p>
+              <p id="dash-store-label" class="text-[11px] font-medium text-violet-100/90 mt-2">Di cabang aktif</p>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm text-white flex items-center justify-center">
+              <i data-lucide="package" class="w-4 h-4"></i>
+            </div>
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-5 text-xs">
-          <div class="p-4 rounded-xl bg-slate-50 border border-slate-100">
-            <span class="text-slate-400 font-semibold block uppercase tracking-wider text-[10px]">Akun Aktif</span>
-            <span id="info-username" class="text-sm font-bold text-slate-900 mt-1 block">-</span>
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-[0_6px_24px_-10px_rgba(15,23,42,0.08)] overflow-hidden">
+          <div class="px-6 py-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Peringatan Stok</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Barang yang stoknya di bawah atau sama dengan batas minimum</p>
+            </div>
+            <button id="btn-dash-to-inv" type="button"
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-sm shadow-brand-600/20 transition">
+              <span>Lihat Inventaris</span>
+              <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+            </button>
           </div>
-          <div class="p-4 rounded-xl bg-slate-50 border border-slate-100">
-            <span class="text-slate-400 font-semibold block uppercase tracking-wider text-[10px]">Cabang Aktif</span>
-            <span id="info-store-name" class="text-sm font-bold text-slate-800 mt-1 block">-</span>
-          </div>
-          <div class="p-4 rounded-xl bg-slate-50 border border-slate-100">
-            <span class="text-slate-400 font-semibold block uppercase tracking-wider text-[10px]">Path Database Akun</span>
-            <code id="info-db-path" class="text-[11px] font-mono text-brand-600 font-semibold mt-1 block break-all">-</code>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <th class="py-3.5 px-6">Barang</th>
+                  <th class="py-3.5 px-4">Kategori</th>
+                  <th class="py-3.5 px-4">Stok Tersisa</th>
+                  <th class="py-3.5 px-4">Batas Minimum</th>
+                  <th class="py-3.5 px-4">Status</th>
+                  <th class="py-3.5 px-6 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="dash-warning-tbody" class="divide-y divide-slate-100 text-sm">
+                <tr>
+                  <td colspan="6" class="py-10 text-center text-xs text-slate-400">Memuat data stok...</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
-      </div>
+      </section>
+
+      <!-- ==================== VIEW: INVENTARIS (DEP-3) ==================== -->
+      <section id="view-inventaris" class="hidden md:h-full">
+        <div class="md:h-full flex flex-col gap-4">
+
+          <!-- Strip 4 Kartu KPI Kreatif (Fixed di atas) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 shrink-0">
+            <!-- KPI 1: Total Produk -->
+            <div class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#2563EB] via-[#155DFC] to-[#4F46E5] text-white p-4 shadow-[0_14px_30px_-12px_rgba(37,99,235,0.55)] hover:-translate-y-0.5 transition-all duration-200">
+              <div class="pointer-events-none absolute -right-6 -top-6 w-28 h-28 rounded-full bg-white/10 blur-xl"></div>
+              <div class="flex items-start justify-between gap-2 relative z-10">
+                <div class="min-w-0">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 backdrop-blur-sm text-[10px] font-bold uppercase tracking-wider text-blue-50">
+                    Katalog Aktif
+                  </span>
+                  <p id="inv-kpi-items" class="text-2xl font-extrabold tracking-tight mt-1.5">0 item</p>
+                  <p id="inv-kpi-items-sub" class="text-[11px] font-medium text-blue-100/90 mt-0.5 truncate">0 kategori tersedia</p>
+                </div>
+                <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-md border border-white/20 flex items-center justify-center shrink-0">
+                  <i data-lucide="boxes" class="w-5 h-5"></i>
+                </div>
+              </div>
+              <div id="spark-items" class="mt-1.5 -mx-1 h-[36px] relative z-10"></div>
+            </div>
+
+            <!-- KPI 2: Total Unit Stok -->
+            <div class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#7C3AED] via-[#8B5CF6] to-[#C026D3] text-white p-4 shadow-[0_14px_30px_-12px_rgba(124,58,237,0.55)] hover:-translate-y-0.5 transition-all duration-200">
+              <div class="pointer-events-none absolute -right-6 -top-6 w-28 h-28 rounded-full bg-white/10 blur-xl"></div>
+              <div class="flex items-start justify-between gap-2 relative z-10">
+                <div class="min-w-0">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 backdrop-blur-sm text-[10px] font-bold uppercase tracking-wider text-violet-50">
+                    Total Stok Fisik
+                  </span>
+                  <p id="inv-kpi-units" class="text-2xl font-extrabold tracking-tight mt-1.5">0 unit</p>
+                  <p id="inv-kpi-asset-sub" class="text-[11px] font-medium text-violet-100/90 mt-0.5 truncate">Nilai modal Rp 0</p>
+                </div>
+                <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-md border border-white/20 flex items-center justify-center shrink-0">
+                  <i data-lucide="layers" class="w-5 h-5"></i>
+                </div>
+              </div>
+              <div id="spark-units" class="mt-1.5 -mx-1 h-[36px] relative z-10"></div>
+            </div>
+
+            <!-- KPI 3: Perlu Restok -->
+            <div class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#F59E0B] via-[#F97316] to-[#E11D48] text-white p-4 shadow-[0_14px_30px_-12px_rgba(249,115,22,0.5)] hover:-translate-y-0.5 transition-all duration-200">
+              <div class="pointer-events-none absolute -right-6 -top-6 w-28 h-28 rounded-full bg-white/10 blur-xl"></div>
+              <div class="flex items-start justify-between gap-2 relative z-10">
+                <div class="min-w-0">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 backdrop-blur-sm text-[10px] font-bold uppercase tracking-wider text-amber-50">
+                    Perlu Restok
+                  </span>
+                  <p id="inv-kpi-low" class="text-2xl font-extrabold tracking-tight mt-1.5">0 barang</p>
+                  <p id="inv-kpi-low-sub" class="text-[11px] font-medium text-amber-100/90 mt-0.5 truncate">Semua stok aman</p>
+                </div>
+                <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-md border border-white/20 flex items-center justify-center shrink-0">
+                  <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+                </div>
+              </div>
+              <div id="spark-low" class="mt-1.5 -mx-1 h-[36px] relative z-10"></div>
+            </div>
+
+            <!-- KPI 4: Total Penjualan -->
+            <div class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#059669] via-[#10B981] to-[#0D9488] text-white p-4 shadow-[0_14px_30px_-12px_rgba(16,185,129,0.5)] hover:-translate-y-0.5 transition-all duration-200">
+              <div class="pointer-events-none absolute -right-6 -top-6 w-28 h-28 rounded-full bg-white/10 blur-xl"></div>
+              <div class="flex items-start justify-between gap-2 relative z-10">
+                <div class="min-w-0">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 backdrop-blur-sm text-[10px] font-bold uppercase tracking-wider text-emerald-50">
+                    Total Penjualan
+                  </span>
+                  <p id="inv-kpi-sold" class="text-2xl font-extrabold tracking-tight mt-1.5 truncate">Rp 0</p>
+                  <p id="inv-kpi-sold-sub" class="text-[11px] font-medium text-emerald-100/90 mt-0.5 truncate">0 tunai · 0 kasbon</p>
+                </div>
+                <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-md border border-white/20 flex items-center justify-center shrink-0">
+                  <i data-lucide="badge-dollar-sign" class="w-5 h-5"></i>
+                </div>
+              </div>
+              <div id="spark-sales" class="mt-1.5 -mx-1 h-[36px] relative z-10"></div>
+            </div>
+          </div>
+
+          <!-- Card 1: Form Input Stok Baru (Fixed di atas) -->
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-[0_8px_28px_-12px_rgba(15,23,42,0.09)] overflow-hidden shrink-0">
+            <div class="px-5 md:px-6 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#EEF4FF] via-[#F5F3FF]/60 to-white">
+              <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-brand-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-brand-600/25">
+                  <i data-lucide="package-plus" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <h2 class="text-sm font-extrabold text-slate-900">Tambah Barang &amp; Stok Awal</h2>
+                  <p class="text-[11px] text-slate-500">Harga kulak awal otomatis tersimpan sebagai batch FIFO pertama</p>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2.5">
+                <span id="inv-margin-preview" class="hidden px-3 py-1 rounded-full bg-emerald-100/80 border border-emerald-200 text-[11px] font-bold text-emerald-700">
+                  Est. Untung: Rp 0/unit
+                </span>
+                <button id="btn-toggle-input-form" type="button"
+                  class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-slate-200/80 text-xs font-semibold text-slate-600 hover:text-brand-600 hover:border-brand-200 transition">
+                  <span id="inv-form-toggle-label">Sembunyikan</span>
+                  <i id="inv-form-chevron" data-lucide="chevron-up" class="w-4 h-4 transition-transform"></i>
+                </button>
+              </div>
+            </div>
+
+            <div id="inv-form-body" class="p-4 md:p-5">
+              <form id="inv-form" class="flex flex-col lg:flex-row gap-4 items-stretch">
+                <!-- Kiri: Upload Foto -->
+                <div class="shrink-0 flex flex-row lg:flex-col items-center gap-2.5">
+                  <div class="relative">
+                    <label for="inv-photo-input" title="Upload foto barang"
+                      class="w-20 h-20 lg:w-24 lg:h-24 rounded-2xl border-2 border-dashed border-brand-200 hover:border-brand-500 bg-brand-50/40 hover:bg-brand-50/80 flex flex-col items-center justify-center cursor-pointer overflow-hidden transition group">
+                      <img id="inv-photo-preview" src="" alt="Preview" class="hidden w-full h-full object-cover" />
+                      <span id="inv-photo-placeholder" class="text-brand-500 group-hover:text-brand-600 flex flex-col items-center gap-1 transition">
+                        <i data-lucide="camera" class="w-5 h-5"></i>
+                        <span class="text-[10px] font-bold uppercase tracking-wider">Foto</span>
+                      </span>
+                    </label>
+                    <input id="inv-photo-input" type="file" accept="image/*" class="hidden" />
+                    <button id="inv-btn-clear-photo" type="button" title="Hapus foto"
+                      class="hidden absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow-md transition">
+                      <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                    </button>
+                  </div>
+                  <p class="text-[10px] text-slate-400 lg:text-center max-w-[110px] leading-tight">
+                    Opsional · Otomatis dikompres
+                  </p>
+                </div>
+
+                <!-- Kanan: 2 Baris Input Proporsional -->
+                <div class="flex-1 space-y-3">
+                  <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+                    <div class="md:col-span-7">
+                      <label for="inv-name" class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                        Nama Barang
+                      </label>
+                      <input id="inv-name" type="text" required maxlength="80" placeholder="Contoh: Rantai Oregon 22 inch"
+                        class="w-full h-[38px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 transition" />
+                    </div>
+
+                    <div class="md:col-span-5">
+                      <label for="inv-category" class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                        Kategori <span class="normal-case font-normal text-slate-400">(ketik sendiri / pilih)</span>
+                      </label>
+                      <input id="inv-category" type="text" required maxlength="40" list="category-suggestions" placeholder="Contoh: Sparepart, Oli, Plastik..."
+                        class="w-full h-[38px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 transition" />
+                      <datalist id="category-suggestions"></datalist>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-12 gap-3 items-end">
+                    <div class="xl:col-span-2">
+                      <label for="inv-stock" class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Stok Awal</label>
+                      <div class="relative">
+                        <input id="inv-stock" type="number" min="0" required value="0"
+                          class="w-full h-[38px] pl-3.5 pr-11 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 transition" />
+                        <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-400">unit</span>
+                      </div>
+                    </div>
+
+                    <div class="xl:col-span-3">
+                      <label for="inv-buy-price" class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Harga Kulak / Modal</label>
+                      <div class="relative">
+                        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-violet-500">Rp</span>
+                        <input id="inv-buy-price" type="number" min="0" required placeholder="0"
+                          class="w-full h-[38px] pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-500 transition" />
+                      </div>
+                    </div>
+
+                    <div class="xl:col-span-3">
+                      <label for="inv-price" class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Harga Jual</label>
+                      <div class="relative">
+                        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-brand-500">Rp</span>
+                        <input id="inv-price" type="number" min="0" required placeholder="0"
+                          class="w-full h-[38px] pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 transition" />
+                      </div>
+                    </div>
+
+                    <div class="xl:col-span-2">
+                      <label for="inv-min-stock" class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Min. Stok</label>
+                      <div class="relative">
+                        <input id="inv-min-stock" type="number" min="0" required value="5"
+                          class="w-full h-[38px] pl-3.5 pr-11 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 transition" />
+                        <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-400">unit</span>
+                      </div>
+                    </div>
+
+                    <div class="col-span-2 sm:col-span-4 xl:col-span-2">
+                      <button id="inv-btn-submit" type="submit"
+                        class="w-full h-[38px] px-4 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-brand-600/30 flex items-center justify-center gap-1.5 transition disabled:opacity-60">
+                        <i data-lucide="plus" class="w-4 h-4 stroke-[2.5]"></i>
+                        <span>Simpan</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <!-- Card 2: Daftar Barang & Daftar Terjual (Scroll HANYA di dalam sini) -->
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-[0_8px_28px_-12px_rgba(15,23,42,0.09)] overflow-hidden md:flex-1 md:min-h-[260px] flex flex-col">
+            <!-- Toolbar Atas (Fixed) -->
+            <div class="px-5 md:px-6 py-3.5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 shrink-0">
+              <div class="inline-flex items-center p-1 rounded-xl bg-slate-100/90 self-start">
+                <button id="tab-btn-products" type="button"
+                  class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-sm transition flex items-center gap-1.5">
+                  <i data-lucide="package" class="w-3.5 h-3.5 text-brand-600"></i>
+                  <span>Daftar Barang</span>
+                  <span id="tab-count-products" class="px-1.5 py-0.5 rounded-md bg-brand-50 text-brand-600 text-[10px] font-extrabold">0</span>
+                </button>
+                <button id="tab-btn-sales" type="button"
+                  class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 transition flex items-center gap-1.5">
+                  <i data-lucide="shopping-cart" class="w-3.5 h-3.5 text-emerald-600"></i>
+                  <span>Daftar Terjual</span>
+                  <span id="tab-count-sales" class="px-1.5 py-0.5 rounded-md bg-slate-200/80 text-slate-600 text-[10px] font-extrabold">0</span>
+                </button>
+              </div>
+
+              <!-- Filter Daftar Barang -->
+              <div id="inv-toolbar-filters" class="flex flex-wrap items-center gap-2.5">
+                <div class="relative flex-1 sm:flex-none sm:w-72">
+                  <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                  <input id="inv-search" type="text" placeholder="Cari nama barang atau kategori..."
+                    class="w-full pl-10 pr-3.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 transition" />
+                </div>
+
+                <div class="relative">
+                  <select id="inv-filter-status"
+                    class="appearance-none pl-3.5 pr-9 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 cursor-pointer">
+                    <option value="all">Semua Status</option>
+                    <option value="aman">Aman</option>
+                    <option value="menipis">Menipis</option>
+                    <option value="kritis">Kritis</option>
+                    <option value="habis">Habis</option>
+                  </select>
+                  <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"></i>
+                </div>
+              </div>
+
+              <!-- Filter Daftar Terjual (Semua / Tunai / Kasbon) -->
+              <div id="inv-sales-filters" class="hidden flex flex-wrap items-center gap-1.5">
+                <button type="button" data-sales-filter="all"
+                  class="sales-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 text-white transition">
+                  Semua
+                </button>
+                <button type="button" data-sales-filter="tunai"
+                  class="sales-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">
+                  Tunai
+                </button>
+                <button type="button" data-sales-filter="kasbon"
+                  class="sales-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition">
+                  Kasbon
+                </button>
+              </div>
+            </div>
+
+            <!-- Filter Pills Kategori Dinamis (Fixed) -->
+            <div id="inv-category-bar" class="px-5 md:px-6 py-2.5 bg-gradient-to-r from-slate-50 via-brand-50/30 to-slate-50 border-b border-slate-100 flex items-center gap-2 overflow-x-auto shrink-0">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 shrink-0 mr-1">Kategori:</span>
+              <div id="inv-category-pills" class="flex items-center gap-1.5">
+                <button type="button" data-cat="all"
+                  class="px-3 py-1 rounded-full text-xs font-bold bg-brand-600 text-white shadow-sm transition shrink-0">
+                  Semua
+                </button>
+              </div>
+            </div>
+
+            <!-- Panel 1: Card List Daftar Barang (Scroll Internal di sini!) -->
+            <div id="inv-panel-products" class="p-4 md:p-5 bg-slate-50/30 md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar">
+              <div id="inv-products-list" class="space-y-3">
+                <div class="py-12 text-center text-xs text-slate-400">Memuat data inventaris...</div>
+              </div>
+            </div>
+
+            <!-- Panel 2: Tabel Daftar Barang Terjual (Scroll Internal di sini!) -->
+            <div id="inv-panel-sales" class="hidden md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar">
+              <div class="px-6 py-3 bg-gradient-to-r from-emerald-50 via-teal-50/60 to-blue-50/50 border-b border-emerald-100 flex flex-wrap items-center justify-between gap-2 text-xs sticky top-0 z-10">
+                <span class="font-semibold text-emerald-900">Riwayat seluruh barang terjual (Tunai &amp; Kasbon)</span>
+                <div class="flex flex-wrap items-center gap-4">
+                  <span class="font-bold text-slate-700">Omzet: <span id="inv-sales-summary-total" class="text-emerald-700">Rp 0</span></span>
+                  <span class="font-bold text-slate-700">Est. Untung: <span id="inv-sales-summary-profit" class="text-brand-600">Rp 0</span></span>
+                  <span class="font-bold text-slate-700">Masuk Kasbon: <span id="inv-sales-summary-kasbon" class="text-amber-600">Rp 0</span></span>
+                </div>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse min-w-[780px]">
+                  <thead>
+                    <tr class="border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-400 bg-slate-50/90">
+                      <th class="py-3.5 pl-6 pr-3">Barang &amp; Batch</th>
+                      <th class="py-3.5 px-3">Qty</th>
+                      <th class="py-3.5 px-3">Harga Jual</th>
+                      <th class="py-3.5 px-3">Omzet</th>
+                      <th class="py-3.5 px-3">Untung</th>
+                      <th class="py-3.5 px-3">Pembayaran</th>
+                      <th class="py-3.5 pl-3 pr-6 text-right">Waktu</th>
+                    </tr>
+                  </thead>
+                  <tbody id="inv-sales-tbody" class="divide-y divide-slate-100 text-sm">
+                    <tr>
+                      <td colspan="7" class="py-12 text-center text-xs text-slate-400">Belum ada barang yang terjual.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: PLACEHOLDER MENU LAIN ==================== -->
+      <section id="view-placeholder" class="hidden">
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-[0_6px_24px_-10px_rgba(15,23,42,0.08)] p-10 text-center">
+          <div class="w-12 h-12 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center mx-auto mb-3">
+            <i data-lucide="hammer" class="w-6 h-6"></i>
+          </div>
+          <h2 id="placeholder-heading" class="text-lg font-bold text-slate-900">Halaman Dalam Pengembangan</h2>
+          <p id="placeholder-desc" class="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+            Fitur ini akan dikerjakan pada tiket Jira berikutnya.
+          </p>
+        </div>
+      </section>
+
     </main>
   </div>
 
-  <!-- Toast -->
-  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden px-4 py-3 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-xl"></div>
+  <!-- ==================== MODAL 1: DETAIL BARANG (FOTO + FIFO + LIST TERJUAL) ==================== -->
+  <div id="modal-inv-detail" class="hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="w-full max-w-[580px] max-h-[90vh] bg-white rounded-2xl shadow-2xl border border-slate-100 flex flex-col overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-gradient-to-r from-brand-50/70 to-white">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <h3 id="detail-name" class="text-base font-extrabold text-slate-900 truncate">Detail Barang</h3>
+          <span id="detail-status-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0">Aman</span>
+        </div>
+        <button id="btn-close-detail" type="button" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-6 overflow-y-auto custom-scrollbar space-y-5">
+        <div class="flex flex-col sm:flex-row gap-4 items-start">
+          <div id="detail-photo-wrap"
+            class="w-full sm:w-40 h-44 sm:h-40 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0">
+          </div>
+
+          <div class="flex-1 w-full space-y-3">
+            <div>
+              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Kategori</p>
+              <span id="detail-category" class="inline-block mt-1 px-2.5 py-1 rounded-lg bg-brand-50 text-brand-700 text-xs font-bold">-</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Stok</p>
+                <p id="detail-total-stock" class="text-base font-extrabold text-slate-900 mt-0.5">0 unit</p>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Batas Minimum</p>
+                <p id="detail-min-stock" class="text-base font-extrabold text-slate-900 mt-0.5">0 unit</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="p-3.5 rounded-xl bg-violet-50/70 border border-violet-200/70">
+            <p class="text-[10px] font-bold uppercase tracking-wider text-violet-600">Harga Kulak Awal</p>
+            <p id="detail-buy-price" class="text-base font-extrabold text-violet-900 mt-1">Rp 0</p>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[#EEF4FF] border border-blue-200/70">
+            <p class="text-[10px] font-bold uppercase tracking-wider text-brand-600">Harga Jual</p>
+            <p id="detail-sell-price" class="text-base font-extrabold text-brand-700 mt-1">Rp 0</p>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[#ECFDF5] border border-emerald-200/70">
+            <p id="detail-stock-value-label" class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Nilai Stok</p>
+            <p id="detail-stock-value" class="text-base font-extrabold text-emerald-800 mt-1">Rp 0</p>
+          </div>
+        </div>
+
+        <div>
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2.5">Batch Supplier (FIFO)</p>
+          <div id="detail-fifo-list" class="space-y-2"></div>
+        </div>
+
+        <div>
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2.5">Riwayat Terjual Barang Ini</p>
+          <div id="detail-sales-list" class="space-y-2"></div>
+        </div>
+      </div>
+
+      <div class="px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-end gap-2 shrink-0">
+        <button id="detail-btn-edit" type="button"
+          class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 transition">
+          <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+          <span>Edit Barang</span>
+        </button>
+        <button id="detail-btn-sell" type="button"
+          class="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm shadow-emerald-600/25 transition">
+          <i data-lucide="shopping-bag" class="w-3.5 h-3.5"></i>
+          <span>Catat Terjual</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 2: CATAT BARANG TERJUAL (BATCH FIFO + TUNAI / KASBON) ==================== -->
+  <div id="modal-inv-sell" class="hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="w-full max-w-[460px] bg-white rounded-2xl shadow-2xl border border-slate-100 overflow-hidden">
+      <div class="px-6 pt-5 pb-4 border-b border-slate-100 flex items-start justify-between">
+        <div>
+          <h3 class="text-lg font-extrabold text-slate-900">Catat Barang Terjual</h3>
+          <p id="sell-product-name" class="text-xs text-slate-500 mt-0.5">-</p>
+        </div>
+        <button id="btn-close-sell" type="button" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="sell-form" class="p-6 space-y-4">
+        <input type="hidden" id="sell-product-id" value="" />
+        <input type="hidden" id="sell-payment-method" value="tunai" />
+
+        <div>
+          <label for="sell-batch" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+            Batch Supplier
+          </label>
+          <div class="relative">
+            <select id="sell-batch"
+              class="appearance-none w-full pl-3.5 pr-9 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 cursor-pointer">
+            </select>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"></i>
+          </div>
+          <p id="sell-batch-hint" class="text-[11px] text-slate-400 mt-1">Default memilih batch terlama (FIFO)</p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3.5">
+          <div>
+            <label for="sell-qty" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Qty</label>
+            <input id="sell-qty" type="number" min="1" required value="1"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600" />
+          </div>
+          <div>
+            <label for="sell-price" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Harga Jual</label>
+            <div class="relative">
+              <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+              <input id="sell-price" type="number" min="0" required
+                class="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600" />
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Pembayaran</span>
+          <div class="grid grid-cols-2 p-1 rounded-xl bg-slate-100 border border-slate-200/70 gap-1">
+            <button id="pay-btn-tunai" type="button"
+              class="py-2 rounded-lg text-xs font-bold bg-white text-brand-600 shadow-sm transition">
+              Tunai
+            </button>
+            <button id="pay-btn-kasbon" type="button"
+              class="py-2 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 transition">
+              Masuk Kasbon
+            </button>
+          </div>
+        </div>
+
+        <div id="sell-kasbon-fields" class="hidden space-y-3 p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80">
+          <div>
+            <label for="sell-customer-name" class="block text-[11px] font-bold uppercase tracking-wider text-amber-800 mb-1.5">
+              Nama Pelanggan <span class="text-red-500">*</span>
+            </label>
+            <input id="sell-customer-name" type="text" maxlength="60" list="kasbon-customer-suggestions" placeholder="Nama pelanggan kasbon"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-amber-200 bg-white text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/25 focus:border-amber-500" />
+            <datalist id="kasbon-customer-suggestions"></datalist>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 items-center">
+            <div>
+              <label for="sell-dp" class="block text-[10px] font-bold uppercase tracking-wider text-amber-800 mb-1">
+                DP / Bayar Awal (Opsional)
+              </label>
+              <div class="relative">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                <input id="sell-dp" type="number" min="0" value="0"
+                  class="w-full pl-9 pr-3 py-2 rounded-xl border border-amber-200 bg-white text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/25 focus:border-amber-500" />
+              </div>
+            </div>
+            <div class="text-right">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-amber-700">Sisa Masuk Kasbon</p>
+              <p id="sell-kasbon-remaining" class="text-sm font-extrabold text-amber-800 mt-1">Rp 0</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 items-center px-4 py-3.5 rounded-2xl bg-[#EEF4FF]/90 border border-blue-200/80 divide-x divide-blue-200/90">
+          <div class="pr-3">
+            <p class="text-[10px] font-bold uppercase tracking-wider text-brand-600">Omzet</p>
+            <p id="sell-omzet-preview" class="text-base font-extrabold text-slate-900 mt-0.5">Rp 0</p>
+          </div>
+          <div class="pl-4 text-right">
+            <p class="text-[10px] font-bold uppercase tracking-wider text-brand-600">Estimasi Untung</p>
+            <p id="sell-profit-preview" class="text-base font-extrabold text-emerald-600 mt-0.5">Rp 0</p>
+          </div>
+        </div>
+
+        <div class="pt-1 flex items-center justify-end gap-2.5">
+          <button id="btn-cancel-sell" type="button"
+            class="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 transition">
+            Batal
+          </button>
+          <button id="btn-confirm-sell" type="submit"
+            class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-brand-600/25 inline-flex items-center gap-1.5 transition disabled:opacity-60">
+            <i data-lucide="check" class="w-4 h-4 stroke-[2.5]"></i>
+            <span>Simpan Penjualan</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 3: EDIT BARANG ==================== -->
+  <div id="modal-inv-edit" class="hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="w-full max-w-[500px] bg-white rounded-2xl shadow-2xl border border-slate-100 overflow-hidden">
+      <div class="px-6 pt-5 pb-4 border-b border-slate-100 flex items-start justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Edit Barang</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Perbarui foto, kategori, stok, harga kulak, atau harga jual</p>
+        </div>
+        <button id="btn-close-edit" type="button" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="edit-form" class="p-6 space-y-4">
+        <input type="hidden" id="edit-product-id" value="" />
+
+        <div class="flex items-center gap-4">
+          <label for="edit-photo-input"
+            class="w-20 h-20 rounded-2xl border-2 border-dashed border-slate-300 hover:border-brand-500 bg-slate-50 flex items-center justify-center cursor-pointer overflow-hidden shrink-0 transition">
+            <img id="edit-photo-preview" src="" alt="Preview" class="hidden w-full h-full object-cover" />
+            <span id="edit-photo-placeholder" class="text-slate-400 flex flex-col items-center gap-1">
+              <i data-lucide="camera" class="w-5 h-5"></i>
+              <span class="text-[10px] font-semibold">Foto</span>
+            </span>
+          </label>
+          <input id="edit-photo-input" type="file" accept="image/*" class="hidden" />
+          <div class="space-y-1.5">
+            <p class="text-xs font-semibold text-slate-700">Foto Produk</p>
+            <p class="text-[11px] text-slate-400">Klik kotak di samping untuk mengganti gambar barang.</p>
+            <button id="edit-btn-remove-photo" type="button" class="hidden text-[11px] font-semibold text-red-600 hover:underline">
+              Hapus foto
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div>
+            <label for="edit-name" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Nama Barang</label>
+            <input id="edit-name" type="text" required maxlength="80"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600" />
+          </div>
+          <div>
+            <label for="edit-category" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Kategori</label>
+            <input id="edit-category" type="text" required maxlength="40" list="category-suggestions"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3.5">
+          <div>
+            <label for="edit-buy-price" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Harga Kulak / Modal</label>
+            <input id="edit-buy-price" type="number" min="0" required
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600" />
+          </div>
+          <div>
+            <label for="edit-price" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Harga Jual</label>
+            <input id="edit-price" type="number" min="0" required
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3.5">
+          <div>
+            <label for="edit-stock" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Stok</label>
+            <input id="edit-stock" type="number" min="0" required
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600" />
+          </div>
+          <div>
+            <label for="edit-min-stock" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Min. Stok</label>
+            <input id="edit-min-stock" type="number" min="0" required
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600" />
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+          <button id="btn-cancel-edit" type="button"
+            class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition">
+            Batal
+          </button>
+          <button id="btn-confirm-edit" type="submit"
+            class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm transition disabled:opacity-60">
+            Simpan Perubahan
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 4: KONFIRMASI HAPUS BARANG ==================== -->
+  <div id="modal-inv-delete" class="hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="w-full max-w-[400px] bg-white rounded-2xl shadow-2xl border border-slate-100 p-6">
+      <div class="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center mb-4">
+        <i data-lucide="trash-2" class="w-5 h-5"></i>
+      </div>
+      <h3 class="text-base font-bold text-slate-900">Hapus Barang?</h3>
+      <p id="delete-item-desc" class="text-xs text-slate-500 mt-1.5 leading-relaxed">
+        Barang ini akan dihapus permanen dari inventaris cabang aktif.
+      </p>
+      <div class="mt-6 flex items-center justify-end gap-2.5">
+        <button id="btn-cancel-inv-delete" type="button"
+          class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition">
+          Batal
+        </button>
+        <button id="btn-confirm-inv-delete" type="button"
+          class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition disabled:opacity-60">
+          Ya, Hapus
+        </button>
+      </div>
+    </div>
+  </div>
 
   <script>
     if (window.lucide) lucide.createIcons();
