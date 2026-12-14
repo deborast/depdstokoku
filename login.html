@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StokoKu — Masuk</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['"Plus Jakarta Sans"', 'sans-serif'] },
+          colors: {
+            brand: {
+              50: '#EEF4FF',
+              100: '#DCE8FF',
+              500: '#2563EB',
+              600: '#155DFC',
+              700: '#104AD1'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    .bg-figma-glow {
+      background-color: #F8FAFC;
+      background-image:
+        radial-gradient(circle at 6% 8%, rgba(191, 219, 254, 0.55) 0%, rgba(248, 250, 252, 0) 36%),
+        radial-gradient(circle at 92% 90%, rgba(221, 214, 254, 0.45) 0%, rgba(248, 250, 252, 0) 38%);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-figma-glow font-sans text-slate-900 flex flex-col items-center justify-center p-4">
+
+  <div id="file-protocol-warning" class="hidden w-full max-w-[410px] mb-4 px-4 py-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 text-xs font-medium">
+    Halaman dibuka lewat <code>file://</code> sehingga Firebase diblokir browser. Jalankan lewat <strong>Live Server</strong> di VS Code.
+  </div>
+
+  <!-- Brand Header -->
+  <div class="flex items-center gap-3 mb-7">
+    <div class="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-lg shadow-brand-600/25">
+      <i data-lucide="box" class="w-5 h-5 stroke-[2.2]"></i>
+    </div>
+    <span class="text-xl font-extrabold tracking-tight text-slate-900">STOKOKU</span>
+  </div>
+
+  <!-- Card Login -->
+  <div class="w-full max-w-[410px] bg-white rounded-2xl shadow-[0_14px_45px_-12px_rgba(15,23,42,0.1)] border border-slate-100 p-8">
+    <div class="text-center mb-6">
+      <h1 class="text-[22px] font-bold text-slate-900 tracking-tight">Selamat datang</h1>
+      <p class="text-[13px] text-slate-500 mt-1">Masuk untuk mengelola toko Anda</p>
+    </div>
+
+    <div id="auth-alert" class="hidden mb-5 px-3.5 py-2.5 rounded-xl text-xs font-medium"></div>
+
+    <form id="login-form" class="space-y-4">
+      <div>
+        <label for="input-username" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+          Username
+        </label>
+        <input id="input-username" type="text" required autocomplete="username" placeholder="Masukkan username"
+          class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 transition" />
+      </div>
+
+      <div>
+        <label for="input-password" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+          Password
+        </label>
+        <div class="relative">
+          <input id="input-password" type="password" required minlength="6" autocomplete="current-password" placeholder="Masukkan password"
+            class="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-slate-200 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 transition" />
+          <button id="toggle-password" type="button" tabindex="-1"
+            class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none transition">
+            <i data-lucide="eye" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between pt-0.5">
+        <label class="inline-flex items-center gap-2 text-xs text-slate-500 cursor-pointer select-none">
+          <input id="input-remember" type="checkbox" checked
+            class="w-3.5 h-3.5 rounded border-slate-300 text-brand-600 focus:ring-brand-600/30" />
+          <span>Ingat saya</span>
+        </label>
+        <button id="btn-forgot" type="button" class="text-xs font-semibold text-brand-600 hover:text-brand-700 focus:outline-none transition">
+          Lupa password?
+        </button>
+      </div>
+
+      <button id="btn-submit" type="submit"
+        class="w-full mt-2 py-2.5 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 active:scale-[0.99] text-white text-sm font-semibold shadow-md shadow-brand-600/25 focus:outline-none transition flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed">
+        <span id="btn-submit-text">Masuk</span>
+        <i data-lucide="arrow-right" class="w-4 h-4"></i>
+      </button>
+    </form>
+
+    <div class="mt-6 pt-5 border-t border-slate-100 text-center text-xs text-slate-500">
+      <span>Belum punya akun?</span>
+      <a href="regis.html" class="font-semibold text-brand-600 hover:text-brand-700 ml-1 transition">
+        Daftar sekarang
+      </a>
+    </div>
+  </div>
+
+  <p class="text-[11px] text-slate-400 mt-5">Sistem manajemen stok untuk usaha Anda</p>
+
+  <script>
+    if (window.lucide) lucide.createIcons();
+    if (window.location.protocol === "file:") {
+      document.getElementById("file-protocol-warning").classList.remove("hidden");
+    }
+  </script>
+  <script type="module" src="./js/login.js"></script>
+</body>
+</html>
