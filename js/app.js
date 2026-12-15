@@ -14,6 +14,10 @@ import {
   formatRupiah,
   getStockStatus
 } from "./inventaris.js";
+import {
+  initKulakan,
+  stopKulakan
+} from "./kulakan.js";
 
 if (window.lucide) lucide.createIcons();
 
@@ -24,7 +28,7 @@ const PAGE_META = {
   },
   kulakan: {
     title: "Input Kulakan",
-    subtitle: "Catat belanja barang multi-supplier beserta ongkir & biaya admin"
+    subtitle: "Catat barang dan biaya checkout dari supplier"
   },
   paket: {
     title: "Tracking Paket",
@@ -127,9 +131,10 @@ function setActivePage(pageKey) {
   document.getElementById("page-subtitle").textContent = meta.subtitle;
 
   document.getElementById("view-dashboard").classList.toggle("hidden", pageKey !== "dashboard");
+  document.getElementById("view-kulakan").classList.toggle("hidden", pageKey !== "kulakan");
   document.getElementById("view-inventaris").classList.toggle("hidden", pageKey !== "inventaris");
 
-  const isPlaceholder = pageKey !== "dashboard" && pageKey !== "inventaris";
+  const isPlaceholder = !["dashboard", "kulakan", "inventaris"].includes(pageKey);
   document.getElementById("view-placeholder").classList.toggle("hidden", !isPlaceholder);
   if (isPlaceholder) {
     document.getElementById("placeholder-heading").textContent = `Halaman ${meta.title}`;
@@ -161,7 +166,7 @@ document.querySelectorAll(".nav-item").forEach((btn) => {
 
 document.getElementById("btn-dash-to-inv").addEventListener("click", () => setActivePage("inventaris"));
 
-setActivePage(localStorage.getItem("stokoku_last_page") || "inventaris");
+setActivePage(localStorage.getItem("stokoku_last_page") || "dashboard");
 
 // --- Sinkronisasi Ringkasan Dashboard dari Data Inventaris ---
 function escapeHtml(str = "") {
@@ -228,6 +233,7 @@ function updateDashboardSummary({ products = [], sales = [] }) {
 document.getElementById("btn-logout").addEventListener("click", async () => {
   if (unsubscribePaket) unsubscribePaket();
   stopInventaris();
+  stopKulakan();
   localStorage.removeItem("stokoku_active_store");
   localStorage.removeItem("stokoku_active_store_name");
   await signOut(auth);
@@ -320,12 +326,17 @@ onAuthStateChanged(auth, async (user) => {
 
     listenIncomingPackages(user.uid, activeStoreId);
 
-    // Jalankan modul Inventaris khusus untuk cabang aktif
     initInventaris({
       uid: user.uid,
       storeId: activeStoreId,
       showToast,
       onDataChange: updateDashboardSummary
+    });
+
+    initKulakan({
+      uid: user.uid,
+      storeId: activeStoreId,
+      showToast
     });
   } catch (err) {
     console.error("Gagal memuat data pengguna:", err);

@@ -342,6 +342,111 @@
         </div>
       </section>
 
+      <!-- ==================== VIEW: INPUT KULAKAN DEP 5 ==================== -->
+      <section id="view-kulakan" class="hidden space-y-5 pb-6">
+
+        <!-- Datalist Saran Otomatis (Diisi dari Firebase cabang aktif) -->
+        <datalist id="kulakan-supplier-datalist"></datalist>
+        <datalist id="kulakan-product-datalist"></datalist>
+
+        <!-- Card 1: Info Transaksi Baru (Header Solid Gradient Tegas) -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-[0_10px_28px_-12px_rgba(15,23,42,0.12)] overflow-hidden">
+          <div class="px-5 md:px-6 py-4 bg-gradient-to-r from-[#155DFC] to-[#4F46E5] text-white flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-xl bg-white/20 backdrop-blur-sm border border-white/25 text-white flex items-center justify-center shrink-0">
+                <i data-lucide="receipt" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <h2 class="text-sm font-extrabold tracking-tight text-white">Info Transaksi Baru</h2>
+                <p class="text-[11px] text-blue-100/90">Catat 1 transaksi checkout dari satu atau beberapa toko supplier sekaligus</p>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <span id="kulakan-badge-summary"
+                class="px-3 py-1 rounded-full bg-white/20 backdrop-blur-sm border border-white/25 text-[11px] font-bold text-white">
+                1 Toko · 1 Barang
+              </span>
+              <button id="btn-kulakan-reset" type="button"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                <span>Reset</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="p-5 md:p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label for="kulakan-date" class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                <span class="text-sm leading-none">📅</span>
+                <span>Tanggal Checkout</span>
+              </label>
+              <input id="kulakan-date" type="date" required
+                class="w-full h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/40 focus:bg-white text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 transition" />
+            </div>
+
+            <div>
+              <label for="kulakan-admin-fee" class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                <span class="text-sm leading-none">💳</span>
+                <span>Biaya Admin</span>
+                <span class="normal-case font-normal text-slate-400">(layanan / proteksi checkout)</span>
+              </label>
+              <div class="flex items-stretch h-[44px] rounded-xl border border-slate-200 bg-slate-50/40 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-600/20 focus-within:border-brand-600 overflow-hidden transition">
+                <span class="px-3.5 bg-slate-100 border-r border-slate-200 text-xs font-bold text-slate-500 flex items-center select-none">Rp</span>
+                <input id="kulakan-admin-fee" type="number" min="0" value="0" placeholder="0"
+                  class="flex-1 w-full px-3.5 bg-transparent text-sm font-bold text-slate-800 focus:outline-none" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Daftar Kartu Toko Supplier (Di-render dinamis oleh js/kulakan.js) -->
+        <div id="kulakan-stores-container" class="space-y-5"></div>
+
+        <!-- Tombol Tambah Toko Baru (Ungu Solid Mencolok — Berbeda dengan Tambah Barang Hijau) -->
+        <div>
+          <button id="btn-kulakan-add-store" type="button"
+            class="inline-flex items-center gap-2.5 px-5 py-3 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-700 hover:to-purple-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-violet-600/25 hover:-translate-y-0.5 transition-all">
+            <span class="w-6 h-6 rounded-lg bg-white/20 flex items-center justify-center shrink-0">
+              <i data-lucide="store" class="w-3.5 h-3.5"></i>
+            </span>
+            <span>+ Tambah Toko di Checkout Ini</span>
+          </button>
+        </div>
+
+        <!-- Sticky Bottom Summary Bar -->
+        <div class="sticky bottom-4 z-10 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200 shadow-[0_14px_34px_-10px_rgba(15,23,42,0.18)] px-5 md:px-6 py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs sm:text-sm">
+            <div class="flex items-center gap-1.5">
+              <span class="text-slate-500 font-medium">📦 Subtotal Barang:</span>
+              <span id="kulakan-summary-items" class="font-extrabold text-slate-900">Rp 0</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="text-slate-500 font-medium">🚚 Ongkir:</span>
+              <span id="kulakan-summary-shipping" class="font-extrabold text-amber-600">Rp 0</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="text-slate-500 font-medium">💳 Admin:</span>
+              <span id="kulakan-summary-admin" class="font-extrabold text-violet-600">Rp 0</span>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between lg:justify-end gap-4 pt-3 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+            <div class="text-left lg:text-right leading-tight">
+              <p class="text-[11px] font-semibold text-slate-400">Total Belanja</p>
+              <p id="kulakan-summary-grand" class="text-xl font-extrabold text-brand-600 tracking-tight">Rp 0</p>
+            </div>
+
+            <button id="btn-kulakan-submit" type="button"
+              class="h-11 px-6 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-bold shadow-lg shadow-brand-600/30 inline-flex items-center gap-2 transition disabled:opacity-60">
+              <span class="text-base leading-none">💾</span>
+              <span id="btn-kulakan-submit-text">Simpan Transaksi Checkout</span>
+            </button>
+          </div>
+        </div>
+
+      </section>
+
       <!-- ==================== VIEW: INVENTARIS (DEP-3 & DEP-4) ==================== -->
       <section id="view-inventaris" class="hidden space-y-5">
 
