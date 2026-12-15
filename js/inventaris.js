@@ -855,34 +855,11 @@ function bindEventsOnce() {
         .filter((b) => b.qtyRemaining > 0);
     }
 
-    if (paymentMethod === "kasbon") {
-        const kasbonRef = push(ref(db, `users/${ctx.uid}/storeData/${ctx.storeId}/kasbon`));
-        await set(kasbonRef, {
-          id: kasbonRef.key,
-          saleId,
-          customerName,
-          phone: "",
-          totalDebt: subtotal,
-          paidAmount: dpAmount,
-          remainingDebt: remainingKasbon,
-          status: remainingKasbon <= 0 ? "lunas" : "belum_lunas",
-          dueDate: "",
-          note: `${qty} unit ${item.name} (${formatRupiah(unitPrice)}/unit)`,
-          source: "penjualan",
-          payments:
-            dpAmount > 0
-              ? [
-                  {
-                    amount: dpAmount,
-                    note: "DP awal saat penjualan",
-                    paidAt: now
-                  }
-                ]
-              : [],
-          createdAt: now,
-          updatedAt: now
-        });
-      }
+    if (paymentMethod === "kasbon" && !customerName) {
+      ctx.showToast("Nama pelanggan kasbon wajib diisi.", "error");
+      sellCustomerInput.focus();
+      return;
+    }
 
     const subtotal = qty * unitPrice;
     if (paymentMethod === "kasbon" && dpAmount > subtotal) {
@@ -935,15 +912,24 @@ function bindEventsOnce() {
           id: kasbonRef.key,
           saleId,
           customerName,
-          productId: item.id,
-          productName: item.name,
-          category: item.category,
-          qty,
-          unitPrice,
-          totalAmount: subtotal,
+          phone: "",
+          totalDebt: subtotal,
           paidAmount: dpAmount,
-          remainingAmount: remainingKasbon,
+          remainingDebt: remainingKasbon,
           status: remainingKasbon <= 0 ? "lunas" : "belum_lunas",
+          dueDate: "",
+          note: `${qty} unit ${item.name} (${formatRupiah(unitPrice)}/unit)`,
+          source: "penjualan",
+          payments:
+            dpAmount > 0
+              ? [
+                  {
+                    amount: dpAmount,
+                    note: "DP awal saat penjualan",
+                    paidAt: now
+                  }
+                ]
+              : [],
           createdAt: now,
           updatedAt: now
         });

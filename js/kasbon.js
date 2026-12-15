@@ -1,8 +1,10 @@
 import { db } from "./firebase-config.js";
 import {
   ref,
+  get,
   push,
   set,
+  update,
   remove,
   onValue
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
@@ -18,6 +20,7 @@ let unsubKasbon = null;
 let kasbonList = [];
 let activeTab = "belum_lunas";
 let searchQuery = "";
+let activePayTarget = null;
 
 // --- Helpers ---
 function escapeHtml(str = "") {
@@ -61,7 +64,17 @@ function isOverdue(isoDate, status) {
   return isoDate < today;
 }
 
-// Normalisasi agar kompatibel dengan input manual maupun sinkronisasi penjualan
+function fireLunasConfetti() {
+  if (typeof window.confetti === "function") {
+    window.confetti({
+      particleCount: 45,
+      spread: 60,
+      origin: { y: 0.72 },
+      colors: ["#10B981", "#155DFC", "#6366F1", "#F59E0B"]
+    });
+  }
+}
+
 function normalizeKasbon(id, raw = {}) {
   const totalDebt = Math.max(
     0,
@@ -84,7 +97,7 @@ function normalizeKasbon(id, raw = {}) {
   const remainingDebt = Math.max(0, totalDebt - paidAmount);
 
   const status =
-    raw.status === "lunas" && totalDebt > 0 && remainingDebt === 0
+    (raw.status === "lunas" || remainingDebt === 0) && totalDebt > 0
       ? "lunas"
       : "belum_lunas";
 
@@ -95,11 +108,12 @@ function normalizeKasbon(id, raw = {}) {
 
   return {
     id,
+    saleId: raw.saleId || "",
     customerName: (raw.customerName || raw.name || "Pelanggan").trim(),
     phone: (raw.phone || "").trim(),
     totalDebt,
-    paidAmount,
-    remainingDebt,
+    paidAmount: status === "lunas" ? totalDebt : paidAmount,
+    remainingDebt: status === "lunas" ? 0 : remainingDebt,
     status,
     dueDate: raw.dueDate || "",
     note: String(autoNote).trim(),
@@ -113,6 +127,97 @@ function normalizeKasbon(id, raw = {}) {
     updatedAt: Number(raw.updatedAt) || Date.now()
   };
 }
+
+// --- Sinkronisasi Data Kasbon ke Transaksi Penjualan (node sales) ---
+async function syncSaleWithKasbon(item, nextPaidAmount, nextRemainingDebt, nextStatus, now) {
+  if (!ctx.uid || !ctx.storeId || !item.saleId) return;
+  try {
+    await update(ref(db, `users/${ctx.uid}/storeData/${ctx.storeId}/sales/${item.saleId}`), {
+      dpAmount: nextPaidAmount,
+      remainingKasbon: nextRemainingDebt,
+      kasbonStatus: nextStatus,
+      kasbonSettledAt: nextStatus === "lunas" ? now : null,
+      updatedAt: now
+    });
+  } catch (err) {
+    console.warn("Sinkronisasi penjualan kasbon gagal:", err);
+  }
+}
+
+// --- Helper: Batalkan Penjualan Terkait & Kembalikan Stok FIFO ---
+async function cancelSaleAndRestoreStock(item) {
+  const now = Date.now();
+  const basePath = `users/${ctx.uid}/storeData/${ctx.storeId}`;
+  const saleRef = ref(db, `${basePath}/sales/${item.saleId}`);
+  const saleSnap = await get(saleRef);
+
+  let restoredInfo = "";
+
+  if (saleSnap.exists()) {
+    const sale = saleSnap.val() || {};
+    const productId = sale.productId;
+    const qtyToRestore = Math.max(0, Number(sale.qty) || 0);
+
+    if (productId && qtyToRestore > 0) {
+      const prodRef = ref(db, `${basePath}/products/${productId}`);
+      const prodSnap = await get(prodRef);
+
+      if (prodSnap.exists()) {
+        const prod = prodSnap.val() || {};
+        let existingBatches = [];
+
+        if (Array.isArray(prod.batches)) {
+          existingBatches = prod.batches;
+        } else if (prod.batches && typeof prod.batches === "object") {
+          existingBatches = Object.values(prod.batches);
+        } else if ((Number(prod.stock) || 0) > 0) {
+          existingBatches = [
+            {
+              batchId: `init_${productId}`,
+              supplier: "Stok Awal",
+              modalPerUnit: Number(prod.buyPrice) || 0,
+              qtyInitial: Number(prod.stock) || 0,
+              qtyRemaining: Number(prod.stock) || 0,
+              source: "Stok Awal",
+              createdAt: Number(prod.createdAt) || now
+            }
+          ];
+        }
+
+        const activeBatches = existingBatches
+          .filter((b) => (Number(b.qtyRemaining) || 0) > 0)
+          .map((b) => ({ ...b }));
+
+        activeBatches.push({
+          batchId: `retur_${now}`,
+          supplier: (sale.batchSupplier || "Retur Kasbon").trim(),
+          modalPerUnit: Math.max(0, Number(sale.modalPerUnit) || Number(prod.buyPrice) || 0),
+          qtyInitial: qtyToRestore,
+          qtyRemaining: qtyToRestore,
+          source: `Batal Kasbon (${item.customerName})`,
+          createdAt: Number(sale.soldAt) || now
+        });
+
+        activeBatches.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+        const nextStock = activeBatches.reduce((sum, b) => sum + (Number(b.qtyRemaining) || 0), 0);
+
+        await update(prodRef, {
+          stock: nextStock,
+          batches: activeBatches,
+          updatedAt: now
+        });
+
+        restoredInfo = ` & +${qtyToRestore} unit "${sale.productName || prod.name}" dikembalikan ke stok`;
+      }
+    }
+
+    await remove(saleRef);
+  }
+
+  await remove(ref(db, `${basePath}/kasbon/${item.id}`));
+  return restoredInfo;
+}
+
 // --- Render KPI Ringkasan Piutang & Counter Tab ---
 function renderKpiAndCounters() {
   let unpaidTotal = 0;
@@ -204,7 +309,10 @@ function renderKasbonList() {
   filtered.forEach((item) => {
     const isLunas = item.status === "lunas";
     const overdue = isOverdue(item.dueDate, item.status);
-    const pct = item.totalDebt > 0 ? Math.min(100, Math.round((item.paidAmount / item.totalDebt) * 100)) : 100;
+    const pct =
+      item.totalDebt > 0
+        ? Math.min(100, Math.round((item.paidAmount / item.totalDebt) * 100))
+        : 100;
 
     const card = document.createElement("div");
     card.className = `rounded-2xl bg-white border border-slate-200/90 border-l-4 ${
@@ -258,6 +366,13 @@ function renderKasbonList() {
                   </span>`
                 : ""
             }
+            ${
+              item.payments.length > 0
+                ? `<span class="text-[11px] font-semibold text-indigo-600">
+                    ${item.payments.length}x riwayat bayar
+                  </span>`
+                : ""
+            }
           </div>
 
           ${
@@ -280,7 +395,7 @@ function renderKasbonList() {
         </div>
       </div>
 
-      <!-- Progress Bar & Aksi -->
+      <!-- Progress Bar & Tombol Aksi -->
       <div class="mt-3.5 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 flex-1 min-w-[160px] max-w-xs">
           <div class="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
@@ -289,7 +404,30 @@ function renderKasbonList() {
           <span class="text-[11px] font-bold text-slate-500 shrink-0">${pct}%</span>
         </div>
 
-        <div class="flex items-center gap-2 ml-auto">
+        <div class="flex flex-wrap items-center gap-2 ml-auto">
+          ${
+            !isLunas
+              ? `
+                <button type="button" data-kasbon-pay="${item.id}"
+                  class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 hover:border-emerald-600 text-xs font-bold inline-flex items-center gap-1 transition">
+                  <i data-lucide="coins" class="w-3.5 h-3.5"></i>
+                  <span>Catat Cicil</span>
+                </button>
+                <button type="button" data-kasbon-settle="${item.id}"
+                  class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold shadow-xs inline-flex items-center gap-1 transition">
+                  <i data-lucide="check-check" class="w-3.5 h-3.5"></i>
+                  <span>Lunas</span>
+                </button>
+              `
+              : ""
+          }
+
+          <button type="button" data-kasbon-edit="${item.id}" title="Edit Data"
+            class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 text-slate-600 text-xs font-bold inline-flex items-center gap-1 transition">
+            <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+            <span>Edit</span>
+          </button>
+
           <button type="button" data-kasbon-delete="${item.id}" title="Hapus Catatan"
             class="px-3 py-1.5 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 text-xs font-bold inline-flex items-center gap-1 transition">
             <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
@@ -299,7 +437,16 @@ function renderKasbonList() {
       </div>
     `;
 
-    card.querySelector(`[data-kasbon-delete="${item.id}"]`).addEventListener("click", () => {
+    card.querySelector(`[data-kasbon-pay="${item.id}"]`)?.addEventListener("click", () => {
+      openPayKasbonModal(item);
+    });
+    card.querySelector(`[data-kasbon-settle="${item.id}"]`)?.addEventListener("click", () => {
+      confirmSettleKasbon(item);
+    });
+    card.querySelector(`[data-kasbon-edit="${item.id}"]`)?.addEventListener("click", () => {
+      openEditKasbonModal(item);
+    });
+    card.querySelector(`[data-kasbon-delete="${item.id}"]`)?.addEventListener("click", () => {
       confirmDeleteKasbon(item);
     });
 
@@ -358,9 +505,290 @@ async function submitAddKasbon(e) {
   }
 }
 
-// --- Hapus Kasbon ---
-async function confirmDeleteKasbon(item) {
+// --- Edit Data Kasbon ---
+function openEditKasbonModal(item) {
+  document.getElementById("kasbon-edit-id").value = item.id;
+  document.getElementById("kasbon-edit-name").value = item.customerName;
+  document.getElementById("kasbon-edit-total").value = String(item.totalDebt);
+  document.getElementById("kasbon-edit-paid-hint").textContent =
+    `Sudah terbayar: ${formatRupiah(item.paidAmount)}`;
+  document.getElementById("kasbon-edit-phone").value = item.phone || "";
+  document.getElementById("kasbon-edit-due").value = item.dueDate || "";
+  document.getElementById("kasbon-edit-note").value = item.note || "";
+
+  document.getElementById("modal-kasbon-edit")?.classList.remove("hidden");
+  document.getElementById("kasbon-edit-name")?.focus();
+  if (window.lucide) lucide.createIcons();
+}
+
+async function submitEditKasbon(e) {
+  e.preventDefault();
+  if (!ctx.uid || !ctx.storeId) return;
+
+  const id = document.getElementById("kasbon-edit-id").value;
+  const existing = kasbonList.find((k) => k.id === id);
+  if (!existing) return;
+
+  const customerName = document.getElementById("kasbon-edit-name").value.trim();
+  const nextTotalDebt = Math.max(0, parseInt(document.getElementById("kasbon-edit-total").value, 10) || 0);
+  const phone = document.getElementById("kasbon-edit-phone").value.trim();
+  const dueDate = document.getElementById("kasbon-edit-due").value;
+  const note = document.getElementById("kasbon-edit-note").value.trim();
+
+  if (!customerName || nextTotalDebt <= 0) {
+    ctx.showToast("Nama pelanggan dan total utang wajib diisi.", "error");
+    return;
+  }
+
+  const clampedPaid = Math.min(existing.paidAmount, nextTotalDebt);
+  const nextRemaining = Math.max(0, nextTotalDebt - clampedPaid);
+  const nextStatus = nextRemaining <= 0 ? "lunas" : "belum_lunas";
+  const now = Date.now();
+
+  const btn = document.getElementById("btn-save-kasbon-edit");
+  btn.disabled = true;
+
+  try {
+    await update(ref(db, `users/${ctx.uid}/storeData/${ctx.storeId}/kasbon/${id}`), {
+      customerName,
+      phone,
+      totalDebt: nextTotalDebt,
+      paidAmount: clampedPaid,
+      remainingDebt: nextRemaining,
+      status: nextStatus,
+      dueDate,
+      note,
+      updatedAt: now
+    });
+
+    await syncSaleWithKasbon(existing, clampedPaid, nextRemaining, nextStatus, now);
+
+    document.getElementById("modal-kasbon-edit")?.classList.add("hidden");
+    ctx.showToast(`Data kasbon "${customerName}" diperbarui.`, "success");
+  } catch (err) {
+    console.error("Edit kasbon error:", err);
+    ctx.showToast("Gagal memperbarui data kasbon.", "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// --- Catat Cicilan Pembayaran ---
+function updatePayPreview() {
+  if (!activePayTarget) return;
+  const inputVal = Math.max(0, parseInt(document.getElementById("kasbon-pay-amount").value, 10) || 0);
+  const capped = Math.min(activePayTarget.remainingDebt, inputVal);
+  const leftAfter = Math.max(0, activePayTarget.remainingDebt - capped);
+  const el = document.getElementById("kasbon-pay-preview-left");
+  if (el) {
+    if (leftAfter === 0 && inputVal > 0) {
+      el.textContent = "Status akan otomatis berubah menjadi LUNAS (sisa Rp 0)";
+      el.className = "text-[11px] text-emerald-600 font-bold mt-1.5";
+    } else {
+      el.textContent = `Perkiraan sisa setelah bayar: ${formatRupiah(leftAfter)}`;
+      el.className = "text-[11px] text-slate-500 font-semibold mt-1.5";
+    }
+  }
+}
+
+function openPayKasbonModal(item) {
+  activePayTarget = item;
+  document.getElementById("kasbon-pay-id").value = item.id;
+  document.getElementById("kasbon-pay-subtitle").textContent =
+    `${item.customerName} · Total ${formatRupiah(item.totalDebt)}`;
+  document.getElementById("kasbon-pay-remaining-now").textContent = formatRupiah(item.remainingDebt);
+
+  const amtInput = document.getElementById("kasbon-pay-amount");
+  amtInput.max = String(item.remainingDebt);
+  amtInput.value = "";
+  document.getElementById("kasbon-pay-note").value = "";
+
+  updatePayPreview();
+  document.getElementById("modal-kasbon-pay")?.classList.remove("hidden");
+  amtInput.focus();
+  if (window.lucide) lucide.createIcons();
+}
+
+async function submitPayKasbon(e) {
+  e.preventDefault();
+  if (!ctx.uid || !ctx.storeId) return;
+
+  const id = document.getElementById("kasbon-pay-id").value;
+  const item = kasbonList.find((k) => k.id === id);
+  if (!item) return;
+
+  const payAmount = parseInt(document.getElementById("kasbon-pay-amount").value, 10) || 0;
+  const payNote = document.getElementById("kasbon-pay-note").value.trim();
+
+  if (payAmount <= 0) {
+    ctx.showToast("Nominal cicilan minimal Rp 1.", "error");
+    return;
+  }
+  if (payAmount > item.remainingDebt) {
+    ctx.showToast(`Nominal cicilan melebihi sisa piutang (${formatRupiah(item.remainingDebt)}).`, "error");
+    return;
+  }
+
+  const now = Date.now();
+  const nextPaid = item.paidAmount + payAmount;
+  const nextRemaining = Math.max(0, item.totalDebt - nextPaid);
+  const nextStatus = nextRemaining <= 0 ? "lunas" : "belum_lunas";
+  const nextPayments = [
+    ...item.payments,
+    {
+      amount: payAmount,
+      note: payNote || (nextStatus === "lunas" ? "Pelunasan cicilan terakhir" : "Cicilan pembayaran"),
+      paidAt: now
+    }
+  ];
+
+  const btn = document.getElementById("btn-save-kasbon-pay");
+  btn.disabled = true;
+
+  try {
+    await update(ref(db, `users/${ctx.uid}/storeData/${ctx.storeId}/kasbon/${id}`), {
+      paidAmount: nextPaid,
+      remainingDebt: nextRemaining,
+      status: nextStatus,
+      payments: nextPayments,
+      settledAt: nextStatus === "lunas" ? now : null,
+      updatedAt: now
+    });
+
+    await syncSaleWithKasbon(item, nextPaid, nextRemaining, nextStatus, now);
+
+    document.getElementById("modal-kasbon-pay")?.classList.add("hidden");
+    activePayTarget = null;
+
+    if (nextStatus === "lunas") {
+      fireLunasConfetti();
+      ctx.showToast(`Cicilan ${formatRupiah(payAmount)} dicatat — kasbon "${item.customerName}" LUNAS!`, "success");
+    } else {
+      ctx.showToast(`Cicilan ${formatRupiah(payAmount)} dicatat (sisa ${formatRupiah(nextRemaining)}).`, "success");
+    }
+  } catch (err) {
+    console.error("Pay kasbon error:", err);
+    ctx.showToast("Gagal menyimpan cicilan.", "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// --- Aksi Lunas Sekaligus ---
+async function confirmSettleKasbon(item) {
   if (window.Swal) {
+    const res = await window.Swal.fire({
+      title: "Tandai Lunas Kasbon?",
+      html: `<p class="text-xs text-slate-500">Sisa piutang atas nama <b>${escapeHtml(item.customerName)}</b> sebesar <b>${formatRupiah(item.remainingDebt)}</b> akan ditandai <b>Lunas</b>.</p>`,
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonText: "Ya, Tandai Lunas",
+      cancelButtonText: "Batal",
+      confirmButtonColor: "#059669",
+      cancelButtonColor: "#64748B",
+      reverseButtons: true
+    });
+    if (!res.isConfirmed) return;
+  }
+
+  const now = Date.now();
+  const settleDelta = item.remainingDebt;
+  const nextPayments =
+    settleDelta > 0
+      ? [
+          ...item.payments,
+          {
+            amount: settleDelta,
+            note: "Pelunasan penuh",
+            paidAt: now
+          }
+        ]
+      : item.payments;
+
+  try {
+    await update(ref(db, `users/${ctx.uid}/storeData/${ctx.storeId}/kasbon/${item.id}`), {
+      paidAmount: item.totalDebt,
+      remainingDebt: 0,
+      status: "lunas",
+      payments: nextPayments,
+      settledAt: now,
+      updatedAt: now
+    });
+
+    await syncSaleWithKasbon(item, item.totalDebt, 0, "lunas", now);
+
+    fireLunasConfetti();
+    ctx.showToast(`Kasbon "${item.customerName}" telah LUNAS!`, "success");
+  } catch (err) {
+    console.error("Settle kasbon error:", err);
+    ctx.showToast("Gagal menandai kasbon sebagai lunas.", "error");
+  }
+}
+
+// --- Hapus Kasbon (Dengan Opsi Khusus untuk Kasbon Dari Penjualan) ---
+async function confirmDeleteKasbon(item) {
+  const isFromSale = Boolean(item.saleId);
+
+  if (window.Swal) {
+    if (isFromSale) {
+      const res = await window.Swal.fire({
+        title: "Hapus Kasbon Dari Penjualan?",
+        html: `
+          <div class="text-left space-y-2.5 text-xs text-slate-600">
+            <p class="text-center">
+              Piutang atas nama <b class="text-slate-900">${escapeHtml(item.customerName)}</b>
+              sebesar <b class="text-slate-900">${formatRupiah(item.totalDebt)}</b> terhubung dengan transaksi penjualan.
+            </p>
+            <div class="rounded-xl bg-rose-50 border border-rose-200/80 p-3">
+              <p class="font-bold text-rose-700">Batalkan Jual &amp; Kembalikan Stok</p>
+              <p class="text-[11px] text-rose-600/90 mt-0.5">Menghapus kasbon &amp; riwayat terjual (omzet/untung dibatalkan), lalu mengembalikan stok ke Inventaris.</p>
+            </div>
+            <div class="rounded-xl bg-amber-50 border border-amber-200/80 p-3">
+              <p class="font-bold text-amber-800">Hapus Kasbon Saja</p>
+              <p class="text-[11px] text-amber-700/90 mt-0.5">Hanya menghapus catatan piutang ini; barang tetap dianggap terjual &amp; stok tetap berkurang.</p>
+            </div>
+          </div>
+        `,
+        icon: "warning",
+        showDenyButton: true,
+        showCancelButton: true,
+        confirmButtonText: "Batalkan Jual & Kembalikan Stok",
+        denyButtonText: "Hapus Kasbon Saja",
+        cancelButtonText: "Batal",
+        confirmButtonColor: "#E11D48",
+        denyButtonColor: "#D97706",
+        cancelButtonColor: "#64748B",
+        reverseButtons: true,
+        customClass: {
+          actions: "flex-wrap gap-2"
+        }
+      });
+
+      if (res.isConfirmed) {
+        try {
+          const info = await cancelSaleAndRestoreStock(item);
+          ctx.showToast(`Penjualan dibatalkan${info}.`, "success");
+        } catch (err) {
+          console.error("Cancel sale & delete kasbon error:", err);
+          ctx.showToast("Gagal membatalkan penjualan dan mengembalikan stok.", "error");
+        }
+        return;
+      }
+
+      if (res.isDenied) {
+        try {
+          await remove(ref(db, `users/${ctx.uid}/storeData/${ctx.storeId}/kasbon/${item.id}`));
+          ctx.showToast(`Catatan kasbon "${item.customerName}" dihapus (penjualan tetap tercatat).`, "success");
+        } catch (err) {
+          console.error("Delete kasbon only error:", err);
+          ctx.showToast("Gagal menghapus catatan kasbon.", "error");
+        }
+        return;
+      }
+
+      return;
+    }
+
     const res = await window.Swal.fire({
       title: "Hapus Catatan Kasbon?",
       html: `<p class="text-xs text-slate-500">Piutang atas nama <b>${escapeHtml(item.customerName)}</b> sebesar <b>${formatRupiah(item.totalDebt)}</b> akan dihapus permanen.</p>`,
@@ -389,7 +817,8 @@ function bindEventsOnce() {
   if (initializedEvents) return;
   initializedEvents = true;
 
-  const modal = document.getElementById("modal-kasbon-add");
+  // Modal 7: Tambah Kasbon
+  const addModal = document.getElementById("modal-kasbon-add");
   const addNameInput = document.getElementById("kasbon-add-name");
   const addAmountInput = document.getElementById("kasbon-add-amount");
 
@@ -402,23 +831,23 @@ function bindEventsOnce() {
     if (amtEl) amtEl.textContent = formatRupiah(amt);
   };
 
-  const openModal = () => {
+  const openAddModal = () => {
     document.getElementById("kasbon-add-form")?.reset();
     updateAddPreview();
-    modal?.classList.remove("hidden");
+    addModal?.classList.remove("hidden");
     addNameInput?.focus();
+    if (window.lucide) lucide.createIcons();
   };
-  const closeModal = () => modal?.classList.add("hidden");
+  const closeAddModal = () => addModal?.classList.add("hidden");
 
-  document.getElementById("btn-open-kasbon-add")?.addEventListener("click", openModal);
-  document.getElementById("btn-close-kasbon-add")?.addEventListener("click", closeModal);
-  document.getElementById("btn-cancel-kasbon-add")?.addEventListener("click", closeModal);
-  modal?.addEventListener("click", (e) => {
-    if (e.target === modal) closeModal();
+  document.getElementById("btn-open-kasbon-add")?.addEventListener("click", openAddModal);
+  document.getElementById("btn-close-kasbon-add")?.addEventListener("click", closeAddModal);
+  document.getElementById("btn-cancel-kasbon-add")?.addEventListener("click", closeAddModal);
+  addModal?.addEventListener("click", (e) => {
+    if (e.target === addModal) closeAddModal();
   });
   document.getElementById("kasbon-add-form")?.addEventListener("submit", submitAddKasbon);
 
-  // --- Tambahan: Live Preview & Quick Chips Nominal ---
   addNameInput?.addEventListener("input", updateAddPreview);
   addAmountInput?.addEventListener("input", updateAddPreview);
 
@@ -431,6 +860,45 @@ function bindEventsOnce() {
     });
   });
 
+  // Modal 8: Edit Data Kasbon
+  const editModal = document.getElementById("modal-kasbon-edit");
+  const closeEditModal = () => editModal?.classList.add("hidden");
+  document.getElementById("btn-close-kasbon-edit")?.addEventListener("click", closeEditModal);
+  document.getElementById("btn-cancel-kasbon-edit")?.addEventListener("click", closeEditModal);
+  editModal?.addEventListener("click", (e) => {
+    if (e.target === editModal) closeEditModal();
+  });
+  document.getElementById("kasbon-edit-form")?.addEventListener("submit", submitEditKasbon);
+
+  // Modal 9: Catat Cicil
+  const payModal = document.getElementById("modal-kasbon-pay");
+  const closePayModal = () => {
+    activePayTarget = null;
+    payModal?.classList.add("hidden");
+  };
+  document.getElementById("btn-close-kasbon-pay")?.addEventListener("click", closePayModal);
+  document.getElementById("btn-cancel-kasbon-pay")?.addEventListener("click", closePayModal);
+  payModal?.addEventListener("click", (e) => {
+    if (e.target === payModal) closePayModal();
+  });
+  document.getElementById("kasbon-pay-amount")?.addEventListener("input", updatePayPreview);
+  document.getElementById("btn-kasbon-pay-full-fill")?.addEventListener("click", () => {
+    if (!activePayTarget) return;
+    document.getElementById("kasbon-pay-amount").value = String(activePayTarget.remainingDebt);
+    updatePayPreview();
+  });
+  document.querySelectorAll(".kasbon-pay-pct-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!activePayTarget) return;
+      const pct = parseInt(btn.dataset.payPct, 10) || 0;
+      const val = Math.max(1, Math.round((activePayTarget.remainingDebt * pct) / 100));
+      document.getElementById("kasbon-pay-amount").value = String(val);
+      updatePayPreview();
+    });
+  });
+  document.getElementById("kasbon-pay-form")?.addEventListener("submit", submitPayKasbon);
+
+  // Filter Tabs
   document.querySelectorAll(".kasbon-tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       activeTab = btn.dataset.kasbonTab;
@@ -455,11 +923,13 @@ function bindEventsOnce() {
     });
   });
 
+  // Search
   document.getElementById("kasbon-search")?.addEventListener("input", (e) => {
     searchQuery = e.target.value || "";
     renderKasbonList();
   });
 }
+
 // --- Public Init ---
 export function initKasbon({ uid, storeId, showToast }) {
   ctx = {
