@@ -18,6 +18,10 @@ import {
   initKulakan,
   stopKulakan
 } from "./kulakan.js";
+import {
+  initPaket,
+  stopPaket
+} from "./paket.js";
 
 if (window.lucide) lucide.createIcons();
 
@@ -32,7 +36,7 @@ const PAGE_META = {
   },
   paket: {
     title: "Tracking Paket",
-    subtitle: "Pantau status pengiriman paket kulakan hingga konfirmasi datang"
+    subtitle: "Pantau perjalanan semua paket kulakan hingga masuk inventaris"
   },
   inventaris: {
     title: "Inventaris",
@@ -132,9 +136,10 @@ function setActivePage(pageKey) {
 
   document.getElementById("view-dashboard").classList.toggle("hidden", pageKey !== "dashboard");
   document.getElementById("view-kulakan").classList.toggle("hidden", pageKey !== "kulakan");
+  document.getElementById("view-paket").classList.toggle("hidden", pageKey !== "paket");
   document.getElementById("view-inventaris").classList.toggle("hidden", pageKey !== "inventaris");
 
-  const isPlaceholder = !["dashboard", "kulakan", "inventaris"].includes(pageKey);
+  const isPlaceholder = !["dashboard", "kulakan", "paket", "inventaris"].includes(pageKey);
   document.getElementById("view-placeholder").classList.toggle("hidden", !isPlaceholder);
   if (isPlaceholder) {
     document.getElementById("placeholder-heading").textContent = `Halaman ${meta.title}`;
@@ -234,6 +239,7 @@ document.getElementById("btn-logout").addEventListener("click", async () => {
   if (unsubscribePaket) unsubscribePaket();
   stopInventaris();
   stopKulakan();
+  stopPaket();
   localStorage.removeItem("stokoku_active_store");
   localStorage.removeItem("stokoku_active_store_name");
   await signOut(auth);
@@ -337,6 +343,13 @@ onAuthStateChanged(auth, async (user) => {
       uid: user.uid,
       storeId: activeStoreId,
       showToast
+    });
+
+    initPaket({
+      uid: user.uid,
+      storeId: activeStoreId,
+      showToast,
+      onNavigate: setActivePage
     });
   } catch (err) {
     console.error("Gagal memuat data pengguna:", err);
