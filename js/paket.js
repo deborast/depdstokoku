@@ -49,7 +49,6 @@ let productsList = [];
 let activeStatusFilter = "all";
 let searchQuery = "";
 
-// State UI agar tidak reset saat Firebase real-time update
 const collapsedDates = new Set();
 const expandedTrxIds = new Set();
 const touchedTrxIds = new Set();
@@ -58,6 +57,7 @@ const selectedTrxIds = new Set();
 let radialChart = null;
 let editState = null;
 let editSeq = 1;
+let currentArriveContext = null;
 
 // --- Helpers ---
 function escapeHtml(str = "") {
@@ -121,14 +121,137 @@ function normalizeItemsArray(items) {
   return [];
 }
 
-function getItemModalPerUnit(item, order) {
-  if (item.estimatedModalPerUnit !== undefined && item.estimatedModalPerUnit !== null) {
-    return Math.max(0, Number(item.estimatedModalPerUnit) || 0);
+function normalizeExistingBatches(product, fallbackTime) {
+  let list = [];
+  if (Array.isArray(product.batches) && product.batches.length > 0) {
+    list = product.batches;
+  } else if (product.batches && typeof product.batches === "object") {
+    list = Object.values(product.batches);
+  } else if ((Number(product.stock) || 0) > 0) {
+    list = [
+      {
+        batchId: `init_${product.id}`,
+        supplier: "Stok Awal",
+        modalPerUnit: Number(product.buyPrice) || 0,
+        qtyInitial: Number(product.stock) || 0,
+        qtyRemaining: Number(product.stock) || 0,
+        source: "Stok Awal",
+        createdAt: product.createdAt || fallbackTime - 1000
+      }
+    ];
   }
-  const unitPrice = Number(item.unitPrice) || 0;
-  const ship = Number(item.shippingPerUnit ?? order.shippingPerUnit) || 0;
-  const adm = Number(item.adminPerUnit ?? order.adminPerUnit) || 0;
-  return Math.round(unitPrice + ship + adm);
+
+  return list
+    .map((b, idx) => {
+      const qtyRemaining = Math.max(0, Number(b.qtyRemaining) || 0);
+      const qtyInitial = Math.max(qtyRemaining, Number(b.qtyInitial) || qtyRemaining);
+      return {
+        batchId: b.batchId || `batch_${idx}_${b.createdAt || fallbackTime}`,
+        supplier: (b.supplier || "Stok Awal").trim(),
+        modalPerUnit: Math.max(0, Number(b.modalPerUnit) || 0),
+        qtyInitial,
+        qtyRemaining,
+        source: b.source || "Kulakan Supplier",
+        orderId: b.orderId || "",
+        createdAt: Number(b.createdAt) || fallbackTime - 1000
+      };
+    })
+    .filter((b) => b.qtyRemaining > 0)
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+// --- Engine Kalkulasi Modal/Unit (Ongkir Rata Qty Toko + Admin Rata All Active Qty Checkout) ---
+function getOrderCostContext(order) {
+  const items = normalizeItemsArray(order.items);
+  const orderQty = items.reduce((sum, it) => sum + Math.max(0, Number(it.qty) || 0), 0);
+  const shippingCost = Math.max(0, Number(order.shippingCost) || 0);
+  const isDone = getOrderStatusBucket(order.status) === "done";
+  const isCanceled = getOrderStatusBucket(order.status) === "canceled";
+
+  // Jika sudah selesai dan punya nilai terkunci saat konfirmasi, pakai nilai historis tersebut
+  if (isDone && order.lockedModalCalc) {
+    return {
+      orderQty,
+      shippingCost,
+      shippingPerUnitExact: Number(order.lockedModalCalc.shippingPerUnitExact) || 0,
+      shippingPerUnit: Math.round(Number(order.lockedModalCalc.shippingPerUnit) || 0),
+      allocatedAdminFee: Math.round(Number(order.lockedModalCalc.allocatedAdminFee) || 0),
+      adminPerUnitExact: Number(order.lockedModalCalc.adminPerUnitExact) || 0,
+      adminPerUnit: Math.round(Number(order.lockedModalCalc.adminPerUnit) || 0),
+      totalActiveUnitsCheckout: Number(order.lockedModalCalc.totalActiveUnitsCheckout) || orderQty
+    };
+  }
+
+  const shippingPerUnitExact = orderQty > 0 ? shippingCost / orderQty : 0;
+  let adminPerUnitExact = 0;
+  let allocatedAdminFee = 0;
+  let totalActiveUnitsCheckout = orderQty;
+
+  if (!isCanceled) {
+    if (order.checkoutId && checkoutsMap[order.checkoutId]) {
+      const ck = checkoutsMap[order.checkoutId];
+      const checkoutAdminFee = Math.max(0, Number(ck.adminFee) || 0);
+      const siblingOrders = Object.values(ordersMap).filter(
+        (o) => o && o.checkoutId === order.checkoutId && getOrderStatusBucket(o.status) !== "canceled"
+      );
+      totalActiveUnitsCheckout = siblingOrders.reduce((sum, o) => {
+        const oItems = normalizeItemsArray(o.items);
+        return sum + oItems.reduce((s, it) => s + Math.max(0, Number(it.qty) || 0), 0);
+      }, 0);
+
+      if (checkoutAdminFee > 0 && totalActiveUnitsCheckout > 0) {
+        adminPerUnitExact = checkoutAdminFee / totalActiveUnitsCheckout;
+        allocatedAdminFee = Math.round(adminPerUnitExact * orderQty);
+      }
+    } else if (order.adminPerUnit !== undefined && order.adminPerUnit !== null) {
+      adminPerUnitExact = Math.max(0, Number(order.adminPerUnit) || 0);
+      allocatedAdminFee = Math.round(adminPerUnitExact * orderQty);
+    } else if (orderQty > 0 && Number(order.allocatedAdminFee) > 0) {
+      allocatedAdminFee = Math.max(0, Number(order.allocatedAdminFee) || 0);
+      adminPerUnitExact = allocatedAdminFee / orderQty;
+    }
+  }
+
+  return {
+    orderQty,
+    shippingCost,
+    shippingPerUnitExact,
+    shippingPerUnit: Math.round(shippingPerUnitExact),
+    allocatedAdminFee,
+    adminPerUnitExact,
+    adminPerUnit: Math.round(adminPerUnitExact),
+    totalActiveUnitsCheckout
+  };
+}
+
+function getItemCostBreakdown(item, order, costCtx = null) {
+  const isDone = getOrderStatusBucket(order.status) === "done";
+  const qty = Math.max(1, Number(item.qty) || 1);
+  const unitPrice = Math.max(0, Number(item.unitPrice) || 0);
+
+  if (isDone && item.finalModalPerUnit !== undefined && item.finalModalPerUnit !== null) {
+    const modalPerUnit = Math.max(0, Number(item.finalModalPerUnit) || 0);
+    return {
+      qty,
+      unitPrice,
+      shippingPerUnit: Math.max(0, Number(item.finalShippingPerUnit) || 0),
+      adminPerUnit: Math.max(0, Number(item.finalAdminPerUnit) || 0),
+      modalPerUnit,
+      totalModal: qty * modalPerUnit
+    };
+  }
+
+  const c = costCtx || getOrderCostContext(order);
+  const modalPerUnit = Math.round(unitPrice + c.shippingPerUnitExact + c.adminPerUnitExact);
+
+  return {
+    qty,
+    unitPrice,
+    shippingPerUnit: c.shippingPerUnit,
+    adminPerUnit: c.adminPerUnit,
+    modalPerUnit,
+    totalModal: qty * modalPerUnit
+  };
 }
 
 function fireSuccessConfetti() {
@@ -159,7 +282,10 @@ function buildGroupedTransactions() {
       trxMap.set(trxKey, {
         trxKey,
         checkoutId: ord.checkoutId || "",
-        checkoutDate: ck?.checkoutDate || ord.checkoutDate || new Date(ord.createdAt || Date.now()).toISOString().slice(0, 10),
+        checkoutDate:
+          ck?.checkoutDate ||
+          ord.checkoutDate ||
+          new Date(ord.createdAt || Date.now()).toISOString().slice(0, 10),
         adminFee: Number(ck?.adminFee ?? ord.allocatedAdminFee) || 0,
         createdAt: Number(ck?.createdAt ?? ord.createdAt) || Date.now(),
         orders: []
@@ -168,7 +294,6 @@ function buildGroupedTransactions() {
     trxMap.get(trxKey).orders.push(ord);
   });
 
-  // Urutkan transaksi per hari untuk membentuk ID Trx YYMMDD01, YYMMDD02, dst.
   const byDateRaw = new Map();
   trxMap.forEach((trx) => {
     trx.orders.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -178,9 +303,8 @@ function buildGroupedTransactions() {
 
   const dateGroups = [];
   byDateRaw.forEach((trxList, dateKey) => {
-    // Urut naik dulu untuk penomoran ID Trx yang stabil
     trxList.sort((a, b) => a.createdAt - b.createdAt);
-    const datePrefix = dateKey.replace(/-/g, "").slice(2); // YYMMDD
+    const datePrefix = dateKey.replace(/-/g, "").slice(2);
 
     trxList.forEach((trx, idx) => {
       trx.displayId = `${datePrefix}${String(idx + 1).padStart(2, "0")}`;
@@ -197,7 +321,6 @@ function buildGroupedTransactions() {
       trx.doneCount = trx.orders.filter((o) => getOrderStatusBucket(o.status) === "done").length;
       trx.canceledCount = trx.orders.filter((o) => getOrderStatusBucket(o.status) === "canceled").length;
 
-      // Auto-expand transaksi pertama kali jika masih ada paket pending
       if (!touchedTrxIds.has(trx.trxKey)) {
         touchedTrxIds.add(trx.trxKey);
         if (trx.pendingCount > 0) {
@@ -206,7 +329,6 @@ function buildGroupedTransactions() {
       }
     });
 
-    // Tampilkan terbaru di atas
     trxList.sort((a, b) => b.createdAt - a.createdAt);
 
     const dayPending = trxList.reduce((sum, t) => sum + t.pendingCount, 0);
@@ -290,7 +412,8 @@ function renderKpiAndCounters(dateGroups) {
     dg.transactions.forEach((trx) => {
       trx.orders.forEach((o) => {
         const bucket = getOrderStatusBucket(o.status);
-        const val = (Number(o.itemsSubtotal) || 0) + (Number(o.shippingCost) || 0) + (Number(o.allocatedAdminFee) || 0);
+        const costCtx = getOrderCostContext(o);
+        const val = (Number(o.itemsSubtotal) || 0) + costCtx.shippingCost + costCtx.allocatedAdminFee;
         if (bucket === "pending") {
           pendingOrders++;
           pendingVal += val;
@@ -329,6 +452,7 @@ function renderKpiAndCounters(dateGroups) {
 function updateBulkBar() {
   const bar = document.getElementById("paket-bulk-bar");
   const countEl = document.getElementById("paket-bulk-count");
+  if (!bar || !countEl) return;
   const count = selectedTrxIds.size;
   if (count > 0) {
     countEl.textContent = String(count);
@@ -343,7 +467,6 @@ function renderPaketPage() {
   const dateGroups = buildGroupedTransactions();
   renderKpiAndCounters(dateGroups);
 
-  // Bersihkan ID terpilih yang sudah terhapus
   const existingKeys = new Set();
   dateGroups.forEach((dg) => dg.transactions.forEach((t) => existingKeys.add(t.trxKey)));
   [...selectedTrxIds].forEach((k) => {
@@ -352,9 +475,9 @@ function renderPaketPage() {
   updateBulkBar();
 
   const container = document.getElementById("paket-list-container");
+  if (!container) return;
   const q = searchQuery.trim().toLowerCase();
 
-  // Terapkan filter status & pencarian
   const filteredGroups = [];
   dateGroups.forEach((dg) => {
     const matchedTrxs = [];
@@ -438,7 +561,6 @@ function renderPaketPage() {
     groupCard.className = "rounded-2xl overflow-hidden border border-slate-200/90 shadow-[0_10px_28px_-14px_rgba(15,23,42,0.14)] bg-white";
 
     groupCard.innerHTML = `
-      <!-- Header Grup Tanggal (Deep Navy-Indigo Gradient Tegas) -->
       <div data-toggle-date="${group.dateKey}"
         class="cursor-pointer select-none px-5 py-3.5 bg-gradient-to-r from-[#0F172A] via-[#1E293B] to-[#1E1B4B] text-white flex flex-wrap items-center justify-between gap-3 hover:brightness-110 transition">
         <div class="flex items-center gap-3 flex-wrap">
@@ -453,16 +575,12 @@ function renderPaketPage() {
         </div>
       </div>
 
-      <!-- Body Daftar Transaksi di Tanggal Ini -->
       <div class="${isDateCollapsed ? "hidden" : ""} p-4 space-y-3.5 bg-[#F8FAFC]" data-date-body></div>
     `;
 
     groupCard.querySelector(`[data-toggle-date="${group.dateKey}"]`).addEventListener("click", () => {
-      if (collapsedDates.has(group.dateKey)) {
-        collapsedDates.delete(group.dateKey);
-      } else {
-        collapsedDates.add(group.dateKey);
-      }
+      if (collapsedDates.has(group.dateKey)) collapsedDates.delete(group.dateKey);
+      else collapsedDates.add(group.dateKey);
       renderPaketPage();
     });
 
@@ -478,7 +596,6 @@ function renderPaketPage() {
         : "rounded-2xl border border-slate-200/90 bg-white hover:border-brand-300 shadow-xs overflow-hidden transition-all";
 
       trxCard.innerHTML = `
-        <!-- Header Bar Transaksi (Checkbox + Buka/Tutup + ID Trx + Penanda Jam WIB + Total + Edit/Hapus) -->
         <div class="px-4 sm:px-5 py-3.5 ${isExpanded ? "bg-gradient-to-r from-[#EEF4FF] via-[#F5F7FF] to-white border-b border-brand-100" : "bg-white"} flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-3 flex-wrap">
             <input type="checkbox" data-trx-check="${trx.trxKey}" ${isChecked ? "checked" : ""}
@@ -525,11 +642,9 @@ function renderPaketPage() {
           </div>
         </div>
 
-        <!-- Body Isi Paket Per Toko -->
         <div class="${isExpanded ? "" : "hidden"} p-4 space-y-3.5 bg-white" data-trx-orders></div>
       `;
 
-      // Bind Checkbox, Toggle, Edit, Delete Transaksi
       trxCard.querySelector(`[data-trx-check="${trx.trxKey}"]`).addEventListener("change", (e) => {
         if (e.target.checked) selectedTrxIds.add(trx.trxKey);
         else selectedTrxIds.delete(trx.trxKey);
@@ -558,7 +673,8 @@ function renderPaketPage() {
         const isDone = bucket === "done";
         const isCanceled = bucket === "canceled";
 
-        const storeSubtotal = (Number(order.itemsSubtotal) || 0) + (Number(order.shippingCost) || 0);
+        const costCtx = getOrderCostContext(order);
+        const storeSubtotal = (Number(order.itemsSubtotal) || 0) + costCtx.shippingCost;
         const accentBorder = isPending
           ? "border-l-amber-400"
           : isDone
@@ -586,7 +702,6 @@ function renderPaketPage() {
         } p-4 space-y-3`;
 
         orderEl.innerHTML = `
-          <!-- Header Paket Toko -->
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="text-sm font-extrabold ${isCanceled ? "line-through text-slate-500" : "text-slate-900"}">
@@ -596,9 +711,16 @@ function renderPaketPage() {
                 ${escapeHtml(order.via || "Lainnya")}
               </span>
               ${
-                Number(order.shippingCost) > 0
+                costCtx.shippingCost > 0
                   ? `<span class="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-lg border border-amber-200/70">
-                      🚚 Ongkir ${formatRupiah(order.shippingCost)}
+                      🚚 Ongkir ${formatRupiah(costCtx.shippingCost)} (${formatRupiah(costCtx.shippingPerUnit)}/u)
+                    </span>`
+                  : ""
+              }
+              ${
+                !isCanceled && costCtx.adminPerUnit > 0
+                  ? `<span class="text-[11px] font-semibold text-violet-700 bg-violet-50 px-2 py-0.5 rounded-lg border border-violet-200/70">
+                      💳 Admin +${formatRupiah(costCtx.adminPerUnit)}/u
                     </span>`
                   : ""
               }
@@ -606,7 +728,6 @@ function renderPaketPage() {
             ${statusBadge}
           </div>
 
-          <!-- Mini Visual Shipment Stepper (Hanya untuk paket Belum Datang) -->
           ${
             isPending
               ? `<div class="flex items-center gap-2 text-[10px] font-bold text-slate-400 px-1">
@@ -614,60 +735,75 @@ function renderPaketPage() {
                   <span class="flex-1 h-[2px] bg-gradient-to-r from-emerald-400 to-amber-400 rounded-full"></span>
                   <span class="inline-flex items-center gap-1 text-amber-600"><i data-lucide="truck" class="w-3 h-3"></i> Dalam Pengiriman</span>
                   <span class="flex-1 h-[2px] bg-slate-200 rounded-full border-t border-dashed border-slate-300"></span>
-                  <span class="inline-flex items-center gap-1 text-slate-400"><i data-lucide="package-check" class="w-3 h-3"></i> Masuk Inventaris</span>
+                  <span class="inline-flex items-center gap-1 text-slate-400"><i data-lucide="package-check" class="w-3 h-3"></i> Masuk FIFO</span>
                 </div>`
               : ""
           }
 
-          <!-- Daftar Item Barang dalam Paket -->
           <div class="rounded-xl bg-slate-50/90 border border-slate-100 divide-y divide-slate-200/60">
             ${order.items
               .map((it) => {
-                const modalUnit = getItemModalPerUnit(it, order);
-                const rowSub = (Number(it.qty) || 0) * (Number(it.unitPrice) || 0);
+                const bd = getItemCostBreakdown(it, order, costCtx);
+                const rowSub = bd.qty * bd.unitPrice;
+                const extraParts = [];
+                if (bd.shippingPerUnit > 0) extraParts.push(`Ongkir ${formatRupiah(bd.shippingPerUnit)}`);
+                if (bd.adminPerUnit > 0) extraParts.push(`Admin ${formatRupiah(bd.adminPerUnit)}`);
+                const extraStr = extraParts.length ? ` (${extraParts.join(" + ")})` : "";
+
                 return `
                   <div class="px-3.5 py-2.5 flex items-center justify-between gap-3">
                     <div class="min-w-0">
                       <p class="text-xs sm:text-sm font-bold ${isCanceled ? "line-through text-slate-400" : "text-slate-800"} truncate">
-                        <span class="text-brand-600 font-extrabold">${it.qty}×</span> ${escapeHtml(it.name)}
+                        <span class="text-brand-600 font-extrabold">${bd.qty}×</span> ${escapeHtml(it.name)}
+                        ${
+                          isDone && it.restockedProductName && it.restockedProductName !== it.name
+                            ? `<span class="ml-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200/70">→ ${escapeHtml(it.restockedProductName)}</span>`
+                            : ""
+                        }
                       </p>
                       <p class="text-[11px] text-slate-400 mt-0.5">
-                        Harga beli ${formatRupiah(it.unitPrice)} · <span class="text-violet-600 font-semibold">Modal FIFO ${formatRupiah(modalUnit)}/unit</span>
+                        Beli ${formatRupiah(bd.unitPrice)} · <span class="text-violet-700 font-semibold">Modal FIFO ${formatRupiah(bd.modalPerUnit)}/u</span><span class="text-[10px] text-slate-400">${extraStr}</span>
                       </p>
                     </div>
                     <div class="text-right shrink-0">
                       <p class="text-xs sm:text-sm font-extrabold ${isCanceled ? "line-through text-slate-400" : "text-slate-900"}">${formatRupiah(rowSub)}</p>
-                      <p class="text-[10px] text-slate-400">${it.qty} × ${formatRupiah(it.unitPrice)}</p>
+                      <p class="text-[10px] text-slate-400">${bd.qty} × ${formatRupiah(bd.unitPrice)}</p>
                     </div>
                   </div>`;
               })
               .join("")}
           </div>
 
-          <!-- Footer Paket: Info Status + Subtotal + Tombol Aksi -->
           <div class="pt-1 flex flex-wrap items-center justify-between gap-3">
             <div class="text-xs">
               ${
                 isDone
-                  ? `<div class="inline-flex items-center gap-1.5 text-emerald-700 font-bold flex-wrap">
-                      <i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>
-                      <span>Tercatat di Inventaris</span>
+                  ? `<div class="inline-flex items-center gap-2 flex-wrap">
+                      <span class="inline-flex items-center gap-1 text-emerald-700 font-bold">
+                        <i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>
+                        Tercatat di Inventaris (FIFO)
+                      </span>
                       ${
                         order.arrivalNote
-                          ? `<span class="text-slate-400 font-medium">· ${escapeHtml(order.arrivalNote)}</span>`
+                          ? `<span class="text-slate-500 font-medium">· ${escapeHtml(order.arrivalNote)}</span>`
                           : ""
                       }
                       ${
                         order.arrivedAt
-                          ? `<span class="text-[10px] text-slate-400 font-normal">(${formatDateShort(order.arrivedAt)})</span>`
+                          ? `<span class="text-[10px] text-slate-400">(${formatDateShort(order.arrivedAt)})</span>`
                           : ""
                       }
+                      <button type="button" data-go-inv-check
+                        class="text-[11px] font-bold text-brand-600 hover:text-brand-700 hover:underline inline-flex items-center gap-0.5">
+                        <span>Lihat Inventaris</span>
+                        <i data-lucide="arrow-right" class="w-3 h-3"></i>
+                      </button>
                     </div>`
                   : isCanceled
                     ? `<span class="text-rose-600 font-semibold text-xs">
                         ${order.cancelReason ? `Alasan: ${escapeHtml(order.cancelReason)}` : "Paket dibatalkan (tidak masuk stok & total)"}
                       </span>`
-                    : `<span class="text-[11px] text-slate-400 font-medium">Klik <b>Datang</b> saat paket tiba untuk otomatis masuk stok FIFO</span>`
+                    : `<span class="text-[11px] text-slate-400 font-medium">Klik <b>Datang</b> saat paket tiba untuk otomatis masuk stok &amp; batch FIFO</span>`
               }
             </div>
 
@@ -709,6 +845,9 @@ function renderPaketPage() {
         const btnRestore = orderEl.querySelector(`[data-order-restore="${order.id}"]`);
         if (btnRestore) btnRestore.addEventListener("click", () => restoreCanceledOrder(order));
 
+        const btnGoInv = orderEl.querySelector("[data-go-inv-check]");
+        if (btnGoInv) btnGoInv.addEventListener("click", () => ctx.onNavigate("inventaris"));
+
         ordersWrap.appendChild(orderEl);
       });
 
@@ -721,7 +860,7 @@ function renderPaketPage() {
   if (window.lucide) lucide.createIcons();
 }
 
-// --- Modal 5: Konfirmasi Paket Datang -> Auto-Masuk Stok & Batch FIFO Inventaris ---
+// --- Modal 5: Konfirmasi Paket Datang -> Hitung Modal/Unit & Auto-Restock FIFO ---
 function findMatchingProduct(item) {
   if (item.productId) {
     const byId = productsList.find((p) => p.id === item.productId);
@@ -731,65 +870,166 @@ function findMatchingProduct(item) {
   return productsList.find((p) => (p.name || "").trim().toLowerCase() === targetName) || null;
 }
 
+function updateArriveSummaryBanner() {
+  if (!currentArriveContext) return;
+  const { order, costCtx } = currentArriveContext;
+  const items = normalizeItemsArray(order.items);
+
+  let restockCount = 0;
+  let newCount = 0;
+  let totalModalMasuk = 0;
+
+  items.forEach((it, idx) => {
+    const bd = getItemCostBreakdown(it, order, costCtx);
+    totalModalMasuk += bd.totalModal;
+    const selectEl = document.querySelector(`[data-arrive-target="${idx}"]`);
+    const targetVal = selectEl ? selectEl.value : "__new__";
+    if (targetVal === "__new__") newCount++;
+    else restockCount++;
+  });
+
+  const summaryEl = document.getElementById("arrive-fifo-summary");
+  if (!summaryEl) return;
+
+  const parts = [];
+  if (restockCount > 0) parts.push(`${restockCount} barang auto-restock ke batch FIFO`);
+  if (newCount > 0) parts.push(`${newCount} barang baru otomatis dibuat`);
+
+  summaryEl.innerHTML = `
+    <i data-lucide="layers" class="w-4 h-4 shrink-0 mt-0.5 text-brand-600"></i>
+    <div>
+      <p class="font-bold text-brand-800">${parts.join(" · ")}</p>
+      <p class="text-[11px] font-medium text-brand-600/90 mt-0.5">
+        Total nilai modal masuk Inventaris: <b>${formatRupiah(totalModalMasuk)}</b> (${costCtx.orderQty} unit)
+      </p>
+    </div>`;
+
+  if (window.lucide) lucide.createIcons();
+}
+
 function openArriveModal(order) {
+  if (getOrderStatusBucket(order.status) === "done") {
+    ctx.showToast("Paket ini sudah pernah dikonfirmasi masuk stok.", "error");
+    return;
+  }
+
+  const costCtx = getOrderCostContext(order);
+  currentArriveContext = { order, costCtx };
+
   document.getElementById("arrive-order-id").value = order.id;
   document.getElementById("arrive-supplier-name").textContent = order.supplierName || "Supplier";
   document.getElementById("arrive-supplier-via").textContent = `(${order.via || "Lainnya"})`;
   document.getElementById("arrive-note").value = "";
 
+  // Isi ringkasan alokasi ongkir & admin
+  const costBar = document.getElementById("arrive-cost-summary");
+  if (costBar) {
+    costBar.innerHTML = `
+      <span>📦 Total: <b class="text-slate-900">${costCtx.orderQty} unit</b></span>
+      <span>🚚 Ongkir Toko: <b class="text-amber-700">${formatRupiah(costCtx.shippingCost)}</b> (${formatRupiah(costCtx.shippingPerUnit)}/unit)</span>
+      <span>💳 Porsi Admin: <b class="text-violet-700">${formatRupiah(costCtx.allocatedAdminFee)}</b> (${formatRupiah(costCtx.adminPerUnit)}/unit)</span>
+    `;
+  }
+
+  const sortedProducts = [...productsList].sort((a, b) => (a.name || "").localeCompare(b.name || ""));
   const listEl = document.getElementById("arrive-items-list");
-  listEl.innerHTML = order.items
-    .map((it, idx) => {
-      const modalUnit = getItemModalPerUnit(it, order);
-      const matched = findMatchingProduct(it);
-      const suggestedSell = Math.round((modalUnit * 1.25) / 500) * 500;
+  listEl.innerHTML = "";
 
-      return `
-        <div class="py-3.5 space-y-2.5" data-arrive-item-idx="${idx}">
-          <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0">
-              <p class="text-sm font-bold text-slate-900">
-                <span class="text-brand-600 font-extrabold">${it.qty}×</span> ${escapeHtml(it.name)}
-              </p>
-              ${
-                matched
-                  ? `<span class="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200/70 text-[10px] font-bold text-emerald-700">
-                      <i data-lucide="check" class="w-3 h-3"></i>
-                      Cocok di Inventaris (Stok ${matched.stock} → ${matched.stock + Number(it.qty)})
-                    </span>`
-                  : `<span class="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md bg-violet-50 border border-violet-200/70 text-[10px] font-bold text-violet-700">
-                      <i data-lucide="sparkles" class="w-3 h-3"></i>
-                      Barang baru — akan otomatis dibuat di Inventaris
-                    </span>`
-              }
-            </div>
-            <div class="text-right shrink-0">
-              <p class="text-[10px] font-semibold text-slate-400">Harga Modal/Unit</p>
-              <p class="text-sm font-extrabold text-slate-900 mt-0.5">${formatRupiah(modalUnit)}</p>
-            </div>
+  const items = normalizeItemsArray(order.items);
+  items.forEach((it, idx) => {
+    const bd = getItemCostBreakdown(it, order, costCtx);
+    const matched = findMatchingProduct(it);
+    const suggestedSell = Math.round((bd.modalPerUnit * 1.25) / 500) * 500;
+    const defaultTarget = matched ? matched.id : "__new__";
+
+    const row = document.createElement("div");
+    row.className = "py-4 space-y-2.5";
+    row.dataset.arriveItemIdx = String(idx);
+
+    const prodOptionsHtml =
+      `<option value="__new__" ${defaultTarget === "__new__" ? "selected" : ""}>✨ + Buat Barang Baru di Inventaris</option>` +
+      sortedProducts
+        .map(
+          (p) =>
+            `<option value="${escapeHtml(p.id)}" ${defaultTarget === p.id ? "selected" : ""}>📦 Restock ke: ${escapeHtml(p.name)} (Stok ${Number(p.stock) || 0})</option>`
+        )
+        .join("");
+
+    row.innerHTML = `
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-sm font-extrabold text-slate-900">
+            <span class="text-brand-600">${bd.qty}×</span> ${escapeHtml(it.name)}
+          </p>
+          <!-- Rumus Transparan Modal/Unit -->
+          <div class="mt-1 inline-flex flex-wrap items-center gap-1 px-2 py-0.5 rounded-lg bg-white border border-slate-200/80 text-[10px] font-semibold text-slate-600">
+            <span>Beli ${formatRupiah(bd.unitPrice)}</span>
+            <span class="text-slate-300">+</span>
+            <span class="text-amber-700">Ongkir ${formatRupiah(bd.shippingPerUnit)}</span>
+            <span class="text-slate-300">+</span>
+            <span class="text-violet-700">Admin ${formatRupiah(bd.adminPerUnit)}</span>
           </div>
+        </div>
+        <div class="text-right shrink-0">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-violet-600">Modal FIFO / Unit</p>
+          <p class="text-base font-extrabold text-slate-900 mt-0.5">${formatRupiah(bd.modalPerUnit)}</p>
+          <p class="text-[10px] text-slate-400">Subtotal ${formatRupiah(bd.totalModal)}</p>
+        </div>
+      </div>
 
-          ${
-            !matched
-              ? `<div class="grid grid-cols-2 gap-2.5 p-2.5 rounded-xl bg-white border border-violet-200/70">
-                  <div>
-                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Kategori Baru</label>
-                    <input type="text" data-new-cat="${idx}" value="Umum" maxlength="40"
-                      class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-800" />
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Harga Jual (Rp)</label>
-                    <input type="number" min="0" data-new-sell="${idx}" value="${suggestedSell}"
-                      class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-800" />
-                  </div>
-                </div>`
-              : ""
-          }
-        </div>`;
-    })
-    .join("");
+      <!-- Pilihan Target Inventaris (Restock ke Produk Ada / Buat Baru) -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <label class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Target Inventaris</label>
+          <span data-arrive-preview="${idx}" class="text-[10px] font-bold text-emerald-700"></span>
+        </div>
+        <select data-arrive-target="${idx}"
+          class="w-full h-[38px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 cursor-pointer">
+          ${prodOptionsHtml}
+        </select>
 
-  document.getElementById("modal-paket-arrive").classList.remove("hidden");
+        <!-- Form Cepat Jika Buat Barang Baru -->
+        <div data-new-fields="${idx}" class="${defaultTarget === "__new__" ? "" : "hidden"} grid grid-cols-2 gap-2.5 p-3 rounded-xl bg-violet-50/60 border border-violet-200/80">
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-violet-700 mb-1">Kategori Baru</label>
+            <input type="text" data-new-cat="${idx}" value="Umum" maxlength="40" list="category-suggestions"
+              class="w-full px-2.5 py-1.5 rounded-lg border border-violet-200 bg-white text-xs font-semibold text-slate-800" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-violet-700 mb-1">Harga Jual (Rp)</label>
+            <input type="number" min="0" data-new-sell="${idx}" value="${suggestedSell}"
+              class="w-full px-2.5 py-1.5 rounded-lg border border-violet-200 bg-white text-xs font-bold text-slate-800" />
+          </div>
+        </div>
+      </div>
+    `;
+
+    const selectEl = row.querySelector(`[data-arrive-target="${idx}"]`);
+    const newFieldsEl = row.querySelector(`[data-new-fields="${idx}"]`);
+    const previewEl = row.querySelector(`[data-arrive-preview="${idx}"]`);
+
+    const syncRowPreview = () => {
+      const val = selectEl.value;
+      const isNew = val === "__new__";
+      newFieldsEl.classList.toggle("hidden", !isNew);
+      if (isNew) {
+        previewEl.textContent = `Buat produk baru · Stok awal ${bd.qty} unit`;
+        previewEl.className = "text-[10px] font-bold text-violet-700";
+      } else {
+        const prod = productsList.find((p) => p.id === val);
+        const curStock = Number(prod?.stock) || 0;
+        previewEl.textContent = `Stok ${curStock} → ${curStock + bd.qty} unit (+1 batch FIFO)`;
+        previewEl.className = "text-[10px] font-bold text-emerald-700";
+      }
+      updateArriveSummaryBanner();
+    };
+
+    selectEl.addEventListener("change", syncRowPreview);
+    syncRowPreview();
+    listEl.appendChild(row);
+  });
+
+  document.getElementById("modal-paket-arrive")?.classList.remove("hidden");
   if (window.lucide) lucide.createIcons();
 }
 
@@ -801,62 +1041,68 @@ async function submitArriveConfirmation(e) {
   const order = ordersMap[orderId];
   if (!order) return;
 
+  // Idempotency guard agar tidak mungkin double-restock
+  if (getOrderStatusBucket(order.status) === "done") {
+    ctx.showToast("Paket ini sudah pernah dikonfirmasi masuk stok.", "error");
+    document.getElementById("modal-paket-arrive")?.classList.add("hidden");
+    return;
+  }
+
   const note = document.getElementById("arrive-note").value.trim();
   const btn = document.getElementById("btn-confirm-arrive");
   btn.disabled = true;
 
   try {
     const now = Date.now();
+    const costCtx = getOrderCostContext(order);
     const items = normalizeItemsArray(order.items);
-    const promises = [];
+
+    // Kumpulkan update per productId agar 2 baris menuju produk yang sama tidak saling menimpa
+    const pendingRestockMap = new Map();
+    const newProductPromises = [];
+    const updatedOrderItems = [];
 
     items.forEach((it, idx) => {
-      const qty = Math.max(1, Number(it.qty) || 1);
-      const modalUnit = getItemModalPerUnit(it, order);
-      const matched = findMatchingProduct(it);
+      const bd = getItemCostBreakdown(it, order, costCtx);
+      const selectEl = document.querySelector(`[data-arrive-target="${idx}"]`);
+      const targetVal = selectEl ? selectEl.value : "__new__";
 
       const newBatch = {
         batchId: `pkg_${orderId}_${idx}_${now}`,
         supplier: order.supplierName || "Supplier",
-        modalPerUnit: modalUnit,
-        qtyInitial: qty,
-        qtyRemaining: qty,
+        modalPerUnit: bd.modalPerUnit,
+        qtyInitial: bd.qty,
+        qtyRemaining: bd.qty,
         source: `Kulakan ${order.via || ""}`.trim(),
         orderId,
         createdAt: now + idx
       };
 
+      const matched = targetVal !== "__new__" ? productsList.find((p) => p.id === targetVal) : null;
+
       if (matched) {
-        const existingBatches = Array.isArray(matched.batches)
-          ? [...matched.batches]
-          : matched.batches && typeof matched.batches === "object"
-            ? Object.values(matched.batches)
-            : matched.stock > 0
-              ? [
-                  {
-                    batchId: `init_${matched.id}`,
-                    supplier: "Stok Awal",
-                    modalPerUnit: Number(matched.buyPrice) || 0,
-                    qtyInitial: Number(matched.stock) || 0,
-                    qtyRemaining: Number(matched.stock) || 0,
-                    source: "Stok Awal",
-                    createdAt: matched.createdAt || now - 1000
-                  }
-                ]
-              : [];
+        if (!pendingRestockMap.has(matched.id)) {
+          pendingRestockMap.set(matched.id, {
+            product: matched,
+            batches: normalizeExistingBatches(matched, now),
+            latestModal: bd.modalPerUnit
+          });
+        }
+        const entry = pendingRestockMap.get(matched.id);
+        entry.batches.push(newBatch);
+        entry.latestModal = bd.modalPerUnit;
 
-        const activeBatches = existingBatches.filter((b) => (Number(b.qtyRemaining) || 0) > 0);
-        activeBatches.push(newBatch);
-        const nextStock = activeBatches.reduce((sum, b) => sum + (Number(b.qtyRemaining) || 0), 0);
-
-        promises.push(
-          update(ref(db, `users/${ctx.uid}/storeData/${ctx.storeId}/products/${matched.id}`), {
-            stock: nextStock,
-            buyPrice: modalUnit,
-            batches: activeBatches,
-            updatedAt: now
-          })
-        );
+        updatedOrderItems.push({
+          ...it,
+          productId: matched.id,
+          restockedProductId: matched.id,
+          restockedProductName: matched.name,
+          restockAction: "restock",
+          finalShippingPerUnit: bd.shippingPerUnit,
+          finalAdminPerUnit: bd.adminPerUnit,
+          finalModalPerUnit: bd.modalPerUnit,
+          estimatedModalPerUnit: bd.modalPerUnit
+        });
       } else {
         const catEl = document.querySelector(`[data-new-cat="${idx}"]`);
         const sellEl = document.querySelector(`[data-new-sell="${idx}"]`);
@@ -864,13 +1110,13 @@ async function submitArriveConfirmation(e) {
         const sellPrice = Math.max(0, parseInt(sellEl?.value, 10) || 0);
 
         const newProdRef = push(ref(db, `users/${ctx.uid}/storeData/${ctx.storeId}/products`));
-        promises.push(
+        newProductPromises.push(
           set(newProdRef, {
             id: newProdRef.key,
             name: it.name,
             category,
-            stock: qty,
-            buyPrice: modalUnit,
+            stock: bd.qty,
+            buyPrice: bd.modalPerUnit,
             sellPrice,
             minStock: 3,
             photoUrl: "",
@@ -879,24 +1125,66 @@ async function submitArriveConfirmation(e) {
             updatedAt: now + idx
           })
         );
+
+        updatedOrderItems.push({
+          ...it,
+          productId: newProdRef.key,
+          restockedProductId: newProdRef.key,
+          restockedProductName: it.name,
+          restockAction: "created",
+          finalShippingPerUnit: bd.shippingPerUnit,
+          finalAdminPerUnit: bd.adminPerUnit,
+          finalModalPerUnit: bd.modalPerUnit,
+          estimatedModalPerUnit: bd.modalPerUnit
+        });
       }
     });
 
+    const promises = [...newProductPromises];
+
+    pendingRestockMap.forEach((entry, prodId) => {
+      const sortedBatches = entry.batches.sort((a, b) => a.createdAt - b.createdAt);
+      const nextStock = sortedBatches.reduce((sum, b) => sum + (Number(b.qtyRemaining) || 0), 0);
+
+      promises.push(
+        update(ref(db, `users/${ctx.uid}/storeData/${ctx.storeId}/products/${prodId}`), {
+          stock: nextStock,
+          buyPrice: entry.latestModal,
+          batches: sortedBatches,
+          updatedAt: now
+        })
+      );
+    });
+
+    // Kunci nilai modal & simpan jejak restock pada order
     promises.push(
       update(ref(db, `users/${ctx.uid}/storeData/${ctx.storeId}/orders/${orderId}`), {
         status: "selesai",
         arrivalNote: note,
         arrivedAt: now,
+        shippingPerUnit: costCtx.shippingPerUnit,
+        adminPerUnit: costCtx.adminPerUnit,
+        allocatedAdminFee: costCtx.allocatedAdminFee,
+        lockedModalCalc: {
+          shippingPerUnitExact: costCtx.shippingPerUnitExact,
+          shippingPerUnit: costCtx.shippingPerUnit,
+          adminPerUnitExact: costCtx.adminPerUnitExact,
+          adminPerUnit: costCtx.adminPerUnit,
+          allocatedAdminFee: costCtx.allocatedAdminFee,
+          totalActiveUnitsCheckout: costCtx.totalActiveUnitsCheckout
+        },
+        items: updatedOrderItems,
         updatedAt: now
       })
     );
 
     await Promise.all(promises);
 
-    document.getElementById("modal-paket-arrive").classList.add("hidden");
+    currentArriveContext = null;
+    document.getElementById("modal-paket-arrive")?.classList.add("hidden");
     fireSuccessConfetti();
     ctx.showToast(
-      `Paket dari "${order.supplierName}" masuk ke Inventaris & batch FIFO!`,
+      `Paket "${order.supplierName}" (+${costCtx.orderQty} unit) berhasil masuk Inventaris & batch FIFO!`,
       "success"
     );
   } catch (err) {
@@ -1061,11 +1349,13 @@ function updateEditTotalsDom() {
     const el = document.querySelector(`[data-edit-store-sub="${key}"]`);
     if (el) el.textContent = formatRupiah(val.storeSubtotal);
   });
-  document.getElementById("edit-trx-grand-total").textContent = formatRupiah(calc.grandTotal);
+  const grandEl = document.getElementById("edit-trx-grand-total");
+  if (grandEl) grandEl.textContent = formatRupiah(calc.grandTotal);
 }
 
 function renderEditTrxStores() {
   const wrap = document.getElementById("edit-trx-stores-container");
+  if (!wrap) return;
   wrap.innerHTML = "";
   const canDeleteStore = editState.stores.length > 1;
 
@@ -1077,7 +1367,7 @@ function renderEditTrxStores() {
       bucket === "pending"
         ? `<span class="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold">Belum Datang</span>`
         : bucket === "done"
-          ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">Selesai</span>`
+          ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">Selesai (Sudah Masuk Stok)</span>`
           : `<span class="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-600 border border-rose-200 text-[10px] font-bold">Dibatalkan</span>`;
 
     const card = document.createElement("div");
@@ -1086,7 +1376,7 @@ function renderEditTrxStores() {
     card.innerHTML = `
       <div class="h-1.5 w-full bg-gradient-to-r from-[#155DFC] to-[#4F46E5]"></div>
       <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
           <span class="text-sm font-extrabold text-slate-900">Toko #${storeIdx + 1}</span>
           ${statusBadge}
         </div>
@@ -1231,6 +1521,7 @@ function openEditTrxModal(trx) {
       arrivalNote: o.arrivalNote || "",
       arrivedAt: o.arrivedAt || 0,
       cancelReason: o.cancelReason || "",
+      lockedModalCalc: o.lockedModalCalc || null,
       createdAt: o.createdAt || trx.createdAt,
       items: normalizeItemsArray(o.items).map((it) => ({
         localKey: `ei_${editSeq++}`,
@@ -1247,7 +1538,7 @@ function openEditTrxModal(trx) {
   document.getElementById("edit-trx-admin").value = String(editState.adminFee);
 
   renderEditTrxStores();
-  document.getElementById("modal-paket-edit").classList.remove("hidden");
+  document.getElementById("modal-paket-edit")?.classList.remove("hidden");
   if (window.lucide) lucide.createIcons();
 }
 
@@ -1286,7 +1577,6 @@ async function saveEditTrxModal() {
     let totalItemsSubtotalAll = 0;
     let totalShippingAll = 0;
 
-    // Hapus order yang dibuang user di modal edit
     editState.deletedOrderIds.forEach((oid) => {
       promises.push(remove(ref(db, `users/${ctx.uid}/storeData/${ctx.storeId}/orders/${oid}`)));
     });
@@ -1349,6 +1639,7 @@ async function saveEditTrxModal() {
         createdAt: st.createdAt || now + idx,
         updatedAt: now
       };
+      if (st.lockedModalCalc) payload.lockedModalCalc = st.lockedModalCalc;
 
       promises.push(set(ref(db, `users/${ctx.uid}/storeData/${ctx.storeId}/orders/${orderId}`), payload));
     });
@@ -1371,7 +1662,7 @@ async function saveEditTrxModal() {
     );
 
     await Promise.all(promises);
-    document.getElementById("modal-paket-edit").classList.add("hidden");
+    document.getElementById("modal-paket-edit")?.classList.add("hidden");
     ctx.showToast(`Perubahan pada ID Trx ${editState.displayId} berhasil disimpan!`, "success");
     editState = null;
   } catch (err) {
@@ -1382,12 +1673,11 @@ async function saveEditTrxModal() {
   }
 }
 
-// --- Bind Events Sekali Saja ---
+// --- Bind Events Sekali Saja (Anti-Crash) ---
 function bindEventsOnce() {
   if (initializedEvents) return;
   initializedEvents = true;
 
-  // Render ulang radial chart saat tab Tracking Paket dibuka
   const viewEl = document.getElementById("view-paket");
   if (viewEl && typeof MutationObserver !== "undefined") {
     const obs = new MutationObserver(() => {
@@ -1398,7 +1688,6 @@ function bindEventsOnce() {
     obs.observe(viewEl, { attributes: true, attributeFilter: ["class"] });
   }
 
-  // Filter Pills Status
   document.querySelectorAll(".paket-filter-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       activeStatusFilter = btn.dataset.paketFilter;
@@ -1427,24 +1716,21 @@ function bindEventsOnce() {
     });
   });
 
-  // Search
-  document.getElementById("paket-search").addEventListener("input", (e) => {
+  document.getElementById("paket-search")?.addEventListener("input", (e) => {
     searchQuery = e.target.value || "";
     renderPaketPage();
   });
 
-  // Shortcut ke Input Kulakan
-  document.getElementById("btn-paket-go-kulakan").addEventListener("click", () => {
+  document.getElementById("btn-paket-go-kulakan")?.addEventListener("click", () => {
     ctx.onNavigate("kulakan");
   });
 
-  // Bulk Action Buttons
-  document.getElementById("btn-paket-bulk-clear").addEventListener("click", () => {
+  document.getElementById("btn-paket-bulk-clear")?.addEventListener("click", () => {
     selectedTrxIds.clear();
     renderPaketPage();
   });
 
-  document.getElementById("btn-paket-bulk-delete").addEventListener("click", () => {
+  document.getElementById("btn-paket-bulk-delete")?.addEventListener("click", () => {
     const groups = buildGroupedTransactions();
     const targets = [];
     groups.forEach((dg) => {
@@ -1457,36 +1743,39 @@ function bindEventsOnce() {
 
   // Modal Konfirmasi Datang
   const arriveModal = document.getElementById("modal-paket-arrive");
-  const closeArrive = () => arriveModal.classList.add("hidden");
-  document.getElementById("btn-close-arrive").addEventListener("click", closeArrive);
-  document.getElementById("btn-cancel-arrive").addEventListener("click", closeArrive);
-  arriveModal.addEventListener("click", (e) => {
+  const closeArrive = () => {
+    currentArriveContext = null;
+    arriveModal?.classList.add("hidden");
+  };
+  document.getElementById("btn-close-arrive")?.addEventListener("click", closeArrive);
+  document.getElementById("btn-cancel-arrive")?.addEventListener("click", closeArrive);
+  arriveModal?.addEventListener("click", (e) => {
     if (e.target === arriveModal) closeArrive();
   });
-  document.getElementById("arrive-form").addEventListener("submit", submitArriveConfirmation);
+  document.getElementById("arrive-form")?.addEventListener("submit", submitArriveConfirmation);
 
   // Modal Edit Transaksi
   const editModal = document.getElementById("modal-paket-edit");
   const closeEdit = () => {
     editState = null;
-    editModal.classList.add("hidden");
+    editModal?.classList.add("hidden");
   };
-  document.getElementById("btn-close-paket-edit").addEventListener("click", closeEdit);
-  document.getElementById("btn-cancel-paket-edit").addEventListener("click", closeEdit);
-  editModal.addEventListener("click", (e) => {
+  document.getElementById("btn-close-paket-edit")?.addEventListener("click", closeEdit);
+  document.getElementById("btn-cancel-paket-edit")?.addEventListener("click", closeEdit);
+  editModal?.addEventListener("click", (e) => {
     if (e.target === editModal) closeEdit();
   });
 
-  document.getElementById("edit-trx-date").addEventListener("change", (e) => {
+  document.getElementById("edit-trx-date")?.addEventListener("change", (e) => {
     if (editState) editState.checkoutDate = e.target.value;
   });
-  document.getElementById("edit-trx-admin").addEventListener("input", (e) => {
+  document.getElementById("edit-trx-admin")?.addEventListener("input", (e) => {
     if (editState) {
       editState.adminFee = Math.max(0, parseInt(e.target.value, 10) || 0);
       updateEditTotalsDom();
     }
   });
-  document.getElementById("btn-edit-trx-add-store").addEventListener("click", () => {
+  document.getElementById("btn-edit-trx-add-store")?.addEventListener("click", () => {
     if (!editState) return;
     editState.stores.push({
       localKey: `es_${editSeq++}`,
@@ -1498,12 +1787,13 @@ function bindEventsOnce() {
       arrivalNote: "",
       arrivedAt: 0,
       cancelReason: "",
+      lockedModalCalc: null,
       createdAt: Date.now(),
       items: [{ localKey: `ei_${editSeq++}`, name: "", productId: "", qty: 1, unitPrice: 0 }]
     });
     renderEditTrxStores();
   });
-  document.getElementById("btn-save-paket-edit").addEventListener("click", saveEditTrxModal);
+  document.getElementById("btn-save-paket-edit")?.addEventListener("click", saveEditTrxModal);
 }
 
 // --- Public Init ---
