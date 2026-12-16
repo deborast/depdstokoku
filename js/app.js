@@ -14,7 +14,7 @@ import {
   formatRupiah,
   getStockStatus,
   openProductDetailById
-} from "./inventaris.js?v=3";
+} from "./inventaris.js";
 import {
   initKulakan,
   stopKulakan

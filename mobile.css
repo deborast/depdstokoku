@@ -1,0 +1,271 @@
+/* ==================== TB001: ADAPTASI RESPONSIVE MOBILE ==================== */
+
+/* 1. Perbaiki ikon kotak "Tambah Barang & Stok Awal" agar tidak penyet */
+#view-inventaris .w-8.h-8.rounded-xl {
+  flex-shrink: 0 !important;
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+/* 2. Pola Kartu untuk Tabel Padat di Mobile (< 768px): Inventaris & Rekap Finansial */
+@media (max-width: 767px) {
+  #inv-panel-sales table,
+  #view-rekap table {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+  }
+
+  #inv-panel-sales thead,
+  #view-rekap thead {
+    display: none;
+  }
+
+  #inv-sales-tbody,
+  #rekap-tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.875rem;
+    background-color: #f8fafc;
+    border-top: 0 !important;
+  }
+
+  #inv-sales-tbody tr,
+  #rekap-tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.625rem 0.75rem;
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 1rem;
+    padding: 0.875rem;
+    box-shadow: 0 2px 8px -4px rgba(15, 23, 42, 0.08);
+  }
+
+  #inv-sales-tbody tr:has(> td[colspan]),
+  #rekap-tbody tr:has(> td[colspan]) {
+    display: block;
+  }
+
+  #inv-sales-tbody td,
+  #rekap-tbody td {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 0 !important;
+    text-align: left !important;
+    white-space: normal !important;
+    border: 0 !important;
+    min-width: 0;
+  }
+
+  #inv-sales-tbody td::before,
+  #rekap-tbody td::before {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #94a3b8;
+    margin-bottom: 2px;
+  }
+
+  /* Header Kartu (Kolom 1: Foto + Nama Barang + Batch) */
+  #inv-sales-tbody td:first-child:not([colspan]),
+  #rekap-tbody td:first-child:not([colspan]) {
+    grid-column: 1 / -1;
+    padding-bottom: 0.625rem !important;
+    border-bottom: 1px solid #f1f5f9 !important;
+  }
+
+  #inv-sales-tbody td:first-child > div,
+  #rekap-tbody td:first-child > div {
+    width: 100%;
+  }
+
+  #inv-sales-tbody td:first-child p,
+  #rekap-tbody td:first-child p {
+    max-width: 100% !important;
+  }
+
+  /* Label Kolom: Daftar Terjual (Inventaris) */
+  #inv-sales-tbody td:nth-child(2)::before { content: "Qty"; }
+  #inv-sales-tbody td:nth-child(3)::before { content: "Harga Jual"; }
+  #inv-sales-tbody td:nth-child(4)::before { content: "Omzet"; }
+  #inv-sales-tbody td:nth-child(5)::before { content: "Untung"; }
+  #inv-sales-tbody td:nth-child(6)::before { content: "Pembayaran"; }
+  #inv-sales-tbody td:nth-child(7)::before { content: "Waktu"; }
+
+  /* Label Kolom: Riwayat Penjualan (Rekap Finansial) */
+  #rekap-tbody td:nth-child(2)::before { content: "Qty"; }
+  #rekap-tbody td:nth-child(3)::before { content: "Modal (HPP)"; }
+  #rekap-tbody td:nth-child(4)::before { content: "Omzet"; }
+  #rekap-tbody td:nth-child(5)::before { content: "Profit"; }
+  #rekap-tbody td:nth-child(6)::before { content: "Pembayaran"; }
+  #rekap-tbody td:nth-child(7)::before { content: "Waktu"; }
+
+  /* Footer Kartu (Kolom 6: Pembayaran & Kolom 7: Waktu) */
+  #inv-sales-tbody td:nth-child(6),
+  #inv-sales-tbody td:nth-child(7),
+  #rekap-tbody td:nth-child(6),
+  #rekap-tbody td:nth-child(7) {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    text-align: right !important;
+  }
+
+  #inv-sales-tbody td:nth-child(6)::before,
+  #inv-sales-tbody td:nth-child(7)::before,
+  #rekap-tbody td:nth-child(6)::before,
+  #rekap-tbody td:nth-child(7)::before {
+    margin-bottom: 0;
+    flex-shrink: 0;
+    text-align: left;
+  }
+
+  #inv-sales-tbody td:nth-child(6),
+  #rekap-tbody td:nth-child(6) {
+    padding-top: 0.625rem !important;
+    border-top: 1px dashed #e2e8f0 !important;
+  }
+
+  #inv-sales-tbody td:nth-child(6) > div,
+  #rekap-tbody td:nth-child(6) > div {
+    align-items: flex-end !important;
+    text-align: right;
+  }
+
+  #inv-sales-tbody td:nth-child(6) span,
+  #rekap-tbody td:nth-child(6) span {
+    padding-left: 0 !important;
+  }
+
+  /* Empty state tetap rapi di tengah */
+  #inv-sales-tbody td[colspan],
+  #rekap-tbody td[colspan] {
+    width: 100%;
+    align-items: center !important;
+    text-align: center !important;
+    padding: 2rem 1rem !important;
+  }
+}
+
+/* 3. Rapikan Toolbar Tracking Paket & Tombol Rekap Finansial di HP (< 640px) */
+@media (max-width: 639px) {
+  /* Inventaris: sejajarkan ikon Tambah Barang ke atas saat teks 3 baris */
+  #view-inventaris .flex.items-center.gap-3:has(> .w-8.h-8.rounded-xl) {
+    align-items: flex-start;
+  }
+
+  /* Tracking Paket: 4 filter jadi grid 2x2 simetris */
+  #view-paket div:has(> .paket-filter-btn) {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    width: 100%;
+  }
+
+  #view-paket .paket-filter-btn {
+    width: 100%;
+    justify-content: center;
+    padding: 0.625rem 0.5rem !important;
+    text-align: center;
+  }
+
+  /* Tracking Paket: kolom cari & tombol Input Kulakan lebar penuh */
+  #view-paket div:has(> #btn-paket-go-kulakan) {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  #view-paket div:has(> #paket-search) {
+    width: 100% !important;
+    flex: none !important;
+  }
+
+  #btn-paket-go-kulakan {
+    width: 100%;
+    justify-content: center;
+    padding-top: 0.625rem;
+    padding-bottom: 0.625rem;
+    background: linear-gradient(to right, #155dfc, #4f46e5) !important;
+    color: #ffffff !important;
+    border-color: transparent !important;
+    box-shadow: 0 4px 12px -2px rgba(21, 93, 252, 0.28);
+  }
+
+  /* Rekap Finansial: tombol Export Excel lebar penuh */
+  #btn-rekap-export-csv {
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* Rekap Finansial: 4 tombol preset periode jadi grid 2x2 simetris */
+  #view-rekap div:has(> .rekap-preset-btn) {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    width: 100%;
+  }
+
+  #view-rekap .rekap-preset-btn {
+    width: 100%;
+    text-align: center;
+    padding-top: 0.625rem !important;
+    padding-bottom: 0.625rem !important;
+  }
+
+  /* Rekap Finansial: input Dari & Sampai sejajar 2 kolom, Reset penuh di bawah */
+  #view-rekap div:has(> #btn-rekap-reset-date) {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    width: 100%;
+  }
+
+  #view-rekap div:has(> #btn-rekap-reset-date) > span {
+    display: none !important;
+  }
+
+  #view-rekap div:has(> #rekap-date-from),
+  #view-rekap div:has(> #rekap-date-to) {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.125rem;
+    padding: 0.5rem 0.75rem;
+    min-width: 0;
+  }
+
+  #rekap-date-from,
+  #rekap-date-to {
+    width: 100%;
+    min-width: 0;
+  }
+
+  #btn-rekap-reset-date {
+    grid-column: 1 / -1;
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* Rekap Finansial: filter Semua / Tunai / Kasbon jadi 3 kolom rata */
+  #view-rekap div:has(> .rekap-pay-filter-btn) {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.375rem;
+    width: 100%;
+  }
+
+  #view-rekap .rekap-pay-filter-btn {
+    width: 100%;
+    justify-content: center;
+    padding-top: 0.5rem !important;
+    padding-bottom: 0.5rem !important;
+  }
+}
