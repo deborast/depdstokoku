@@ -236,7 +236,6 @@ function renderTrendChart(salesData) {
 
   if (!window.ApexCharts || !viewEl || viewEl.classList.contains("hidden")) return;
 
-  // Kelompokkan per tanggal (YYYY-MM-DD)
   const dailyMap = new Map();
   salesData.forEach((s) => {
     const key = toIsoLocalDate(new Date(s.soldAt || Date.now()));
@@ -248,8 +247,8 @@ function renderTrendChart(salesData) {
 
   const sortedKeys = [...dailyMap.keys()].sort();
   const labels = sortedKeys.map((k) => {
-    const [, m, d] = k.split("-").map(Number);
-    return new Date(2026, m - 1, d).toLocaleDateString("id-ID", {
+    const [y, m, d] = k.split("-").map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString("id-ID", {
       day: "2-digit",
       month: "short"
     });
@@ -435,7 +434,6 @@ function renderRekap() {
 
   const filtered = getFilteredSales(periodSales);
 
-  // Hitung KPI berdasarkan hasil filter periode (+ metode/pencarian)
   const totalOmzet = filtered.reduce((sum, s) => sum + s.subtotal, 0);
   const totalModal = filtered.reduce((sum, s) => sum + s.totalCogs, 0);
   const totalProfit = filtered.reduce((sum, s) => sum + s.profit, 0);
@@ -572,7 +570,7 @@ function renderSalesHistoryTable(filtered) {
   if (window.lucide) lucide.createIcons();
 }
 
-// --- Export CSV ---
+// --- Export Excel (.xlsx) & Fallback CSV (;) dengan Baris TOTAL + Nama Cabang ---
 function exportFilteredCsv() {
   const periodSales = getPeriodSales();
   const filtered = getFilteredSales(periodSales);
@@ -583,8 +581,21 @@ function exportFilteredCsv() {
   }
 
   const stamp = toIsoLocalDate(new Date());
+  const rawStoreName = (localStorage.getItem("stokoku_active_store_name") || "StokoKu").trim();
+  const storeSlug =
+    rawStoreName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "stokoku";
 
-  // Jika library XLSX tersedia, export langsung sebagai Excel (.xlsx)
+  const totalQty = filtered.reduce((sum, s) => sum + s.qty, 0);
+  const totalModal = filtered.reduce((sum, s) => sum + s.totalCogs, 0);
+  const totalOmzet = filtered.reduce((sum, s) => sum + s.subtotal, 0);
+  const totalProfit = filtered.reduce((sum, s) => sum + s.profit, 0);
+  const totalPaid = filtered.reduce((sum, s) => sum + s.dpAmount, 0);
+  const totalKasbon = filtered.reduce((sum, s) => sum + s.remainingKasbon, 0);
+  const marginPct = totalOmzet > 0 ? Math.round((totalProfit / totalOmzet) * 100) : 0;
+
   if (window.XLSX) {
     const rowsData = filtered.map((s) => ({
       "Tanggal & Waktu": formatDateTime(s.soldAt),
@@ -602,22 +613,37 @@ function exportFilteredCsv() {
       "Sisa Kasbon": s.remainingKasbon
     }));
 
+    rowsData.push({
+      "Tanggal & Waktu": "TOTAL",
+      "Nama Barang": `${filtered.length} transaksi (${rawStoreName})`,
+      "Kategori": "",
+      "Batch FIFO": "",
+      "Qty": totalQty,
+      "Harga Jual": "",
+      "Modal FIFO (HPP)": totalModal,
+      "Omzet": totalOmzet,
+      "Profit Bersih": totalProfit,
+      "Metode": `Margin ${marginPct}%`,
+      "Pelanggan Kasbon": "",
+      "Terbayar": totalPaid,
+      "Sisa Kasbon": totalKasbon
+    });
+
     const ws = window.XLSX.utils.json_to_sheet(rowsData);
     ws["!cols"] = [
-      { wch: 20 }, { wch: 24 }, { wch: 15 }, { wch: 24 },
+      { wch: 20 }, { wch: 28 }, { wch: 15 }, { wch: 24 },
       { wch: 8 },  { wch: 14 }, { wch: 16 }, { wch: 14 },
       { wch: 14 }, { wch: 16 }, { wch: 20 }, { wch: 14 }, { wch: 14 }
     ];
 
     const wb = window.XLSX.utils.book_new();
     window.XLSX.utils.book_append_sheet(wb, ws, "Rekap Finansial");
-    window.XLSX.writeFile(wb, `rekap-finansial-stokoku-${stamp}.xlsx`);
+    window.XLSX.writeFile(wb, `rekap-finansial-${storeSlug}-${stamp}.xlsx`);
 
-    ctx.showToast(`Berhasil mengunduh ${filtered.length} transaksi (.xlsx)!`, "success");
+    ctx.showToast(`Laporan "${rawStoreName}" (${filtered.length} transaksi) berhasil diunduh!`, "success");
     return;
   }
 
-  // Fallback CSV dengan pemisah titik koma (;) untuk Excel Indonesia
   const headers = [
     "Tanggal & Waktu", "Nama Barang", "Kategori", "Batch FIFO",
     "Qty", "Harga Jual", "Modal FIFO (HPP)", "Omzet",
@@ -633,18 +659,24 @@ function exportFilteredCsv() {
     s.customerName || "-", s.dpAmount, s.remainingKasbon
   ]);
 
+  rows.push([
+    "TOTAL", `${filtered.length} transaksi (${rawStoreName})`, "", "",
+    totalQty, "", totalModal, totalOmzet, totalProfit,
+    `Margin ${marginPct}%`, "", totalPaid, totalKasbon
+  ]);
+
   const csvContent = "\uFEFF" + [headers, ...rows].map((r) => r.map(escapeCsv).join(";")).join("\n");
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `rekap-finansial-stokoku-${stamp}.csv`;
+  a.download = `rekap-finansial-${storeSlug}-${stamp}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 
-  ctx.showToast(`Berhasil mengunduh ${filtered.length} transaksi (.csv)!`, "success");
+  ctx.showToast(`Laporan "${rawStoreName}" (${filtered.length} transaksi) berhasil diunduh (.csv)!`, "success");
 }
 
 // --- Update Styling Filter Preset & Metode ---
@@ -707,7 +739,6 @@ function bindEventsOnce() {
   if (initializedEvents) return;
   initializedEvents = true;
 
-  // Render ulang chart ketika tab Rekap Finansial dibuka
   const viewRekapEl = document.getElementById("view-rekap");
   if (viewRekapEl && typeof MutationObserver !== "undefined") {
     const observer = new MutationObserver(() => {
@@ -718,7 +749,6 @@ function bindEventsOnce() {
     observer.observe(viewRekapEl, { attributes: true, attributeFilter: ["class"] });
   }
 
-  // Preset periode
   document.querySelectorAll(".rekap-preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       activePreset = btn.dataset.rekapPreset || "month";
@@ -731,7 +761,6 @@ function bindEventsOnce() {
     });
   });
 
-  // Rentang tanggal custom
   const fromEl = document.getElementById("rekap-date-from");
   const toEl = document.getElementById("rekap-date-to");
 
@@ -762,7 +791,6 @@ function bindEventsOnce() {
     renderRekap();
   });
 
-  // Filter metode bayar
   document.querySelectorAll(".rekap-pay-filter-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       activePayFilter = btn.dataset.rekapPay || "all";
@@ -772,14 +800,12 @@ function bindEventsOnce() {
     });
   });
 
-  // Pencarian
   document.getElementById("rekap-search")?.addEventListener("input", (e) => {
     searchQuery = e.target.value || "";
     currentPage = 1;
     renderRekap();
   });
 
-  // Pagination
   document.getElementById("btn-rekap-prev")?.addEventListener("click", () => {
     if (currentPage > 1) {
       currentPage--;
@@ -791,7 +817,6 @@ function bindEventsOnce() {
     renderRekap();
   });
 
-  // Export CSV
   document.getElementById("btn-rekap-export-csv")?.addEventListener("click", exportFilteredCsv);
 
   syncDateInputsFromPreset();
