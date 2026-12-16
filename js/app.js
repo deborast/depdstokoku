@@ -558,6 +558,11 @@ function updateDashboardSummary({ products = [], sales = [] }) {
   updateWarningFilterStyles();
   renderDashboardWarningList();
 }
+["btn-switch-store", "btn-switch-store-mini"].forEach((id) => {
+  document.getElementById(id)?.addEventListener("click", () => {
+    localStorage.removeItem("stokoku_last_page");
+  });
+});
 
 // --- Logout ---
 document.getElementById("btn-logout")?.addEventListener("click", async () => {
@@ -569,6 +574,7 @@ document.getElementById("btn-logout")?.addEventListener("click", async () => {
   stopRekap();
   localStorage.removeItem("stokoku_active_store");
   localStorage.removeItem("stokoku_active_store_name");
+  localStorage.removeItem("stokoku_last_page");
   await signOut(auth);
   window.location.href = "login.html";
 });

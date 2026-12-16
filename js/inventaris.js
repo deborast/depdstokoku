@@ -810,6 +810,7 @@ function bindEventsOnce() {
 
     let totalCogs = 0;
     let updatedBatches = [];
+    let consumedBatches = [];
     let batchSupplierLabel = "";
 
     if (modeVal === "fifo") {
@@ -826,6 +827,15 @@ function bindEventsOnce() {
           const take = Math.min(b.qtyRemaining, rem);
           totalCogs += take * b.modalPerUnit;
           usedParts.push(currentSellBatches.length > 1 ? `${b.supplier} (${take})` : b.supplier);
+          consumedBatches.push({
+            batchId: b.batchId,
+            supplier: b.supplier,
+            modalPerUnit: b.modalPerUnit,
+            qty: take,
+            qtyInitial: b.qtyInitial,
+            source: b.source || "Stok Awal",
+            createdAt: b.createdAt || Date.now()
+          });
           rem -= take;
           const left = b.qtyRemaining - take;
           if (left > 0) updatedBatches.push({ ...b, qtyRemaining: left });
@@ -848,6 +858,15 @@ function bindEventsOnce() {
       }
       totalCogs = qty * selectedBatch.modalPerUnit;
       batchSupplierLabel = selectedBatch.supplier;
+      consumedBatches.push({
+        batchId: selectedBatch.batchId,
+        supplier: selectedBatch.supplier,
+        modalPerUnit: selectedBatch.modalPerUnit,
+        qty,
+        qtyInitial: selectedBatch.qtyInitial,
+        source: selectedBatch.source || "Stok Awal",
+        createdAt: selectedBatch.createdAt || Date.now()
+      });
       updatedBatches = currentSellBatches
         .map((b, i) =>
           i === idx ? { ...b, qtyRemaining: Math.max(0, b.qtyRemaining - qty) } : { ...b }
@@ -874,6 +893,8 @@ function bindEventsOnce() {
       const profit = subtotal - totalCogs;
       const avgModal = qty > 0 ? Math.round(totalCogs / qty) : 0;
       const remainingKasbon = paymentMethod === "kasbon" ? Math.max(0, subtotal - dpAmount) : 0;
+      const kasbonStatus =
+        paymentMethod === "kasbon" ? (remainingKasbon <= 0 ? "lunas" : "belum_lunas") : "lunas";
       const newStock = updatedBatches.reduce((sum, b) => sum + b.qtyRemaining, 0);
       const now = Date.now();
 
@@ -893,6 +914,7 @@ function bindEventsOnce() {
         category: item.category,
         photoUrl: item.photoUrl || "",
         batchSupplier: batchSupplierLabel,
+        consumedBatches,
         modalPerUnit: avgModal,
         qty,
         unitPrice,
@@ -901,8 +923,10 @@ function bindEventsOnce() {
         profit,
         paymentMethod,
         customerName: paymentMethod === "kasbon" ? customerName : "",
-        dpAmount,
+        dpAmount: paymentMethod === "kasbon" ? dpAmount : subtotal,
         remainingKasbon,
+        kasbonStatus,
+        kasbonSettledAt: paymentMethod === "kasbon" && remainingKasbon <= 0 ? now : null,
         soldAt: now
       });
 
@@ -930,6 +954,7 @@ function bindEventsOnce() {
                   }
                 ]
               : [],
+          settledAt: remainingKasbon <= 0 ? now : null,
           createdAt: now,
           updatedAt: now
         });
@@ -939,7 +964,9 @@ function bindEventsOnce() {
       fireSuccessConfetti();
       if (paymentMethod === "kasbon") {
         ctx.showToast(
-          `Kasbon "${customerName}" tercatat (${formatRupiah(remainingKasbon)} belum lunas)!`,
+          remainingKasbon <= 0
+            ? `Kasbon "${customerName}" langsung LUNAS!`
+            : `Kasbon "${customerName}" tercatat (${formatRupiah(remainingKasbon)} belum lunas)!`,
           "success"
         );
       } else {
@@ -1018,7 +1045,6 @@ function bindEventsOnce() {
       .filter((b) => b.qtyRemaining > 0)
       .map((b) => ({ ...b }));
 
-    // Jika hanya ada 1 batch, ikut sinkronkan modalPerUnit saat user edit Modal Referensi
     if (updatedBatches.length === 1) {
       updatedBatches[0].modalPerUnit = buyPrice;
     }
@@ -1352,23 +1378,27 @@ function openDetailModal(product) {
   } else {
     salesListEl.innerHTML = itemSales
       .slice(0, 5)
-      .map(
-        (s) => `
-      <div class="px-3.5 py-2.5 rounded-xl border border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3 text-xs">
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="font-bold text-slate-800">${s.qty} unit × ${formatRupiah(s.unitPrice)}</span>
-            ${
-              s.paymentMethod === "kasbon"
-                ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">Kasbon · ${escapeHtml(s.customerName || "Pelanggan")}</span>`
-                : `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">Tunai</span>`
-            }
-          </div>
-          <p class="text-[11px] text-slate-400 truncate mt-0.5">${formatDateTime(s.soldAt)} · ${escapeHtml(s.batchSupplier || "Stok Awal")}</p>
-        </div>
-        <span class="font-extrabold text-emerald-600 shrink-0">${formatRupiah(s.subtotal)}</span>
-      </div>`
-      )
+      .map((s) => {
+        const isKasbon = s.paymentMethod === "kasbon";
+        const isLunas = !isKasbon || s.kasbonStatus === "lunas" || s.remainingKasbon <= 0;
+        const badgeHtml = isKasbon
+          ? isLunas
+            ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">Kasbon Lunas · ${escapeHtml(s.customerName || "Pelanggan")}</span>`
+            : `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">Kasbon · ${escapeHtml(s.customerName || "Pelanggan")}</span>`
+          : `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">Tunai</span>`;
+
+        return `
+          <div class="px-3.5 py-2.5 rounded-xl border border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3 text-xs">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="font-bold text-slate-800">${s.qty} unit × ${formatRupiah(s.unitPrice)}</span>
+                ${badgeHtml}
+              </div>
+              <p class="text-[11px] text-slate-400 truncate mt-0.5">${formatDateTime(s.soldAt)} · ${escapeHtml(s.batchSupplier || "Stok Awal")}</p>
+            </div>
+            <span class="font-extrabold text-emerald-600 shrink-0">${formatRupiah(s.subtotal)}</span>
+          </div>`;
+      })
       .join("");
   }
 
@@ -1394,7 +1424,9 @@ function openSellModal(product) {
         supplier: "Stok Awal",
         modalPerUnit: Number(product.buyPrice) || 0,
         qtyInitial: product.stock,
-        qtyRemaining: product.stock
+        qtyRemaining: product.stock,
+        source: "Stok Awal",
+        createdAt: product.createdAt || Date.now()
       }
     ];
   }
@@ -1745,7 +1777,7 @@ function renderSalesTable() {
   const totalRevenue = filteredSales.reduce((sum, s) => sum + (Number(s.subtotal) || 0), 0);
   const totalProfit = filteredSales.reduce((sum, s) => sum + (Number(s.profit) || 0), 0);
   const totalKasbon = filteredSales.reduce(
-    (sum, s) => sum + (s.paymentMethod === "kasbon" ? Number(s.remainingKasbon || s.subtotal) : 0),
+    (sum, s) => sum + (s.paymentMethod === "kasbon" ? s.remainingKasbon : 0),
     0
   );
 
@@ -1786,6 +1818,26 @@ function renderSalesTable() {
     .map((s) => {
       const palette = getPaletteForItem(s.productName);
       const isKasbon = s.paymentMethod === "kasbon";
+      const isKasbonLunas = isKasbon && (s.kasbonStatus === "lunas" || s.remainingKasbon <= 0);
+
+      let payHtml = `
+        <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+          Tunai
+        </span>`;
+
+      if (isKasbon) {
+        payHtml = isKasbonLunas
+          ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+              Kasbon Lunas · ${escapeHtml(s.customerName || "Pelanggan")}
+            </span>`
+          : `<div class="inline-flex flex-col items-start gap-0.5">
+              <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold">
+                Kasbon · ${escapeHtml(s.customerName || "Pelanggan")}
+              </span>
+              <span class="text-[10px] text-slate-400 pl-1">Terbayar ${formatRupiah(s.dpAmount)} · Sisa ${formatRupiah(s.remainingKasbon)}</span>
+            </div>`;
+      }
+
       return `
         <tr class="hover:bg-slate-50/70 transition">
           <td class="py-3.5 pl-6 pr-3">
@@ -1807,24 +1859,7 @@ function renderSalesTable() {
           <td class="py-3.5 px-3 text-slate-600 text-xs whitespace-nowrap">${formatRupiah(s.unitPrice)}</td>
           <td class="py-3.5 px-3 font-extrabold text-slate-900 whitespace-nowrap">${formatRupiah(s.subtotal)}</td>
           <td class="py-3.5 px-3 font-bold ${s.profit >= 0 ? "text-emerald-600" : "text-red-600"} whitespace-nowrap">${formatRupiah(s.profit)}</td>
-          <td class="py-3.5 px-3 whitespace-nowrap">
-            ${
-              isKasbon
-                ? `<div class="inline-flex flex-col items-start gap-0.5">
-                    <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold">
-                      Kasbon · ${escapeHtml(s.customerName || "Pelanggan")}
-                    </span>
-                    ${
-                      s.dpAmount > 0
-                        ? `<span class="text-[10px] text-slate-400 pl-1">DP ${formatRupiah(s.dpAmount)} · Sisa ${formatRupiah(s.remainingKasbon)}</span>`
-                        : ""
-                    }
-                  </div>`
-                : `<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
-                    Tunai
-                  </span>`
-            }
-          </td>
+          <td class="py-3.5 px-3 whitespace-nowrap">${payHtml}</td>
           <td class="py-3.5 pl-3 pr-6 text-right text-xs text-slate-400 whitespace-nowrap">${formatDateTime(s.soldAt)}</td>
         </tr>`;
     })
@@ -1890,24 +1925,42 @@ export function initInventaris({ uid, storeId, showToast, onDataChange }) {
   unsubSales = onValue(salesRef, (snap) => {
     const raw = snap.exists() ? snap.val() : {};
     sales = Object.entries(raw)
-      .map(([id, s]) => ({
-        id,
-        productId: s.productId || "",
-        productName: s.productName || "Barang",
-        category: s.category || "-",
-        photoUrl: s.photoUrl || "",
-        batchSupplier: s.batchSupplier || "Stok Awal",
-        modalPerUnit: Number(s.modalPerUnit) || 0,
-        qty: Number(s.qty) || 0,
-        unitPrice: Number(s.unitPrice) || 0,
-        subtotal: Number(s.subtotal) || 0,
-        profit: Number(s.profit) || 0,
-        paymentMethod: s.paymentMethod || "tunai",
-        customerName: s.customerName || "",
-        dpAmount: Number(s.dpAmount) || 0,
-        remainingKasbon: Number(s.remainingKasbon) || 0,
-        soldAt: s.soldAt || 0
-      }))
+      .map(([id, s]) => {
+        const subtotal = Number(s.subtotal) || 0;
+        const rawDp = Math.max(0, Number(s.dpAmount) || 0);
+        const isKasbon = s.paymentMethod === "kasbon";
+        const rawRem =
+          s.remainingKasbon != null
+            ? Math.max(0, Number(s.remainingKasbon) || 0)
+            : Math.max(0, subtotal - rawDp);
+        const isLunas = !isKasbon || s.kasbonStatus === "lunas" || rawRem <= 0;
+        const remainingKasbon = isLunas ? 0 : Math.min(subtotal, rawRem);
+        const paidAmount = isKasbon
+          ? isLunas
+            ? subtotal
+            : Math.min(subtotal, Math.max(rawDp, subtotal - remainingKasbon))
+          : subtotal;
+
+        return {
+          id,
+          productId: s.productId || "",
+          productName: s.productName || "Barang",
+          category: s.category || "-",
+          photoUrl: s.photoUrl || "",
+          batchSupplier: s.batchSupplier || "Stok Awal",
+          modalPerUnit: Number(s.modalPerUnit) || 0,
+          qty: Number(s.qty) || 0,
+          unitPrice: Number(s.unitPrice) || 0,
+          subtotal,
+          profit: Number(s.profit) || 0,
+          paymentMethod: isKasbon ? "kasbon" : "tunai",
+          customerName: s.customerName || "",
+          dpAmount: paidAmount,
+          remainingKasbon,
+          kasbonStatus: isLunas ? "lunas" : "belum_lunas",
+          soldAt: s.soldAt || 0
+        };
+      })
       .sort((a, b) => b.soldAt - a.soldAt);
 
     renderKpiStrip();
@@ -1934,6 +1987,7 @@ export function stopInventaris() {
   if (unsubSales) unsubSales();
   if (unsubKasbon) unsubKasbon();
 }
+
 export function openProductDetailById(productId) {
   const item = products.find((p) => p.id === productId);
   if (item) openDetailModal(item);

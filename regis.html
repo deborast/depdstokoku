@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>StokoKu — Daftar Akun</title>
+  <link rel="icon" type="image/jpeg" href="assets/logostokoku.png" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -34,6 +35,35 @@
         radial-gradient(circle at 6% 8%, rgba(191, 219, 254, 0.55) 0%, rgba(248, 250, 252, 0) 36%),
         radial-gradient(circle at 92% 90%, rgba(221, 214, 254, 0.45) 0%, rgba(248, 250, 252, 0) 38%);
     }
+    @keyframes alertIn {
+      0% { opacity: 0; transform: translateY(-6px) scale(0.98); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes alertShake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-5px); }
+      40% { transform: translateX(5px); }
+      60% { transform: translateX(-3px); }
+      80% { transform: translateX(3px); }
+    }
+    .animate-alert-in {
+      animation: alertIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .animate-alert-shake {
+      animation: alertIn 0.2s ease-out, alertShake 0.36s ease-in-out 0.08s;
+    }
+    #auth-alert-shell #auth-alert {
+      background: transparent !important;
+      border: 0 !important;
+      padding: 0 !important;
+      margin: 0.125rem 0 0 0 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      color: inherit !important;
+      font-size: 12px !important;
+      font-weight: 500 !important;
+      line-height: 1.5 !important;
+    }
   </style>
 </head>
 <body class="min-h-screen bg-figma-glow font-sans text-slate-900 flex flex-col items-center justify-center p-4">
@@ -44,8 +74,8 @@
 
   <!-- Brand Header -->
   <div class="flex items-center gap-3 mb-7">
-    <div class="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-lg shadow-brand-600/25">
-      <i data-lucide="box" class="w-5 h-5 stroke-[2.2]"></i>
+    <div class="w-11 h-11 rounded-xl bg-white border border-slate-200/80 shadow-md shadow-brand-600/10 flex items-center justify-center overflow-hidden shrink-0">
+      <img src="assets/logostokoku.png" alt="Logo StokoKu" class="w-full h-full object-contain" />
     </div>
     <span class="text-xl font-extrabold tracking-tight text-slate-900">STOKOKU</span>
   </div>
@@ -57,7 +87,22 @@
       <p class="text-[13px] text-slate-500 mt-1">Daftar untuk mulai mengelola toko Anda</p>
     </div>
 
-    <div id="auth-alert" class="hidden mb-5 px-3.5 py-2.5 rounded-xl text-xs font-medium"></div>
+    <!-- Alert Card Modern -->
+    <div id="auth-alert-shell" role="alert" class="hidden mb-5 rounded-2xl border p-3.5 shadow-sm transition-all">
+      <div class="flex items-start gap-3">
+        <div id="auth-alert-icon" class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"></div>
+        <div class="min-w-0 flex-1 pt-0.5">
+          <p id="auth-alert-title" class="text-xs font-extrabold leading-tight"></p>
+          <div id="auth-alert" class="hidden"></div>
+        </div>
+        <button id="auth-alert-close" type="button" aria-label="Tutup notifikasi"
+          class="p-1 rounded-lg opacity-60 hover:opacity-100 hover:bg-black/5 transition shrink-0">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    </div>
 
     <form id="regis-form" class="space-y-4" autocomplete="off">
       <div>
@@ -121,6 +166,99 @@
     if (window.location.protocol === "file:") {
       document.getElementById("file-protocol-warning").classList.remove("hidden");
     }
+
+    (function initAuthAlertDecorator() {
+      const shell = document.getElementById("auth-alert-shell");
+      const alertEl = document.getElementById("auth-alert");
+      const iconEl = document.getElementById("auth-alert-icon");
+      const titleEl = document.getElementById("auth-alert-title");
+      const closeBtn = document.getElementById("auth-alert-close");
+      if (!shell || !alertEl) return;
+
+      const THEMES = {
+        error: {
+          box: "bg-gradient-to-r from-rose-50 via-red-50/70 to-white border-rose-200/90 border-l-4 border-l-rose-500 text-rose-800",
+          iconWrap: "bg-rose-100 text-rose-600 ring-4 ring-rose-50",
+          titleColor: "text-rose-900",
+          anim: "animate-alert-shake",
+          svg: '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
+        },
+        success: {
+          box: "bg-gradient-to-r from-emerald-50 via-teal-50/60 to-white border-emerald-200/90 border-l-4 border-l-emerald-500 text-emerald-800",
+          iconWrap: "bg-emerald-100 text-emerald-600 ring-4 ring-emerald-50",
+          titleColor: "text-emerald-950",
+          anim: "animate-alert-in",
+          svg: '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>'
+        },
+        warning: {
+          box: "bg-gradient-to-r from-amber-50 via-orange-50/60 to-white border-amber-200/90 border-l-4 border-l-amber-500 text-amber-800",
+          iconWrap: "bg-amber-100 text-amber-600 ring-4 ring-amber-50",
+          titleColor: "text-amber-950",
+          anim: "animate-alert-in",
+          svg: '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
+        },
+        info: {
+          box: "bg-gradient-to-r from-blue-50 via-indigo-50/60 to-white border-blue-200/90 border-l-4 border-l-brand-600 text-slate-700",
+          iconWrap: "bg-brand-100 text-brand-600 ring-4 ring-brand-50",
+          titleColor: "text-slate-900",
+          anim: "animate-alert-in",
+          svg: '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'
+        }
+      };
+
+      function getTitle(type, text) {
+        const lower = text.toLowerCase();
+        if (type === "success") {
+          if (lower.includes("verifikasi")) return "Pendaftaran Berhasil · Cek Email";
+          return "Pendaftaran Berhasil";
+        }
+        if (type === "warning") return "Perhatian";
+        if (type === "info") return "Informasi";
+        return "Pendaftaran Gagal";
+      }
+
+      function syncAlert() {
+        const text = (alertEl.textContent || "").trim();
+        const isHidden = alertEl.classList.contains("hidden") || alertEl.style.display === "none" || !text;
+
+        if (isHidden) {
+          shell.classList.add("hidden");
+          return;
+        }
+
+        const cls = alertEl.className || "";
+        let type = "error";
+        if (/emerald|green|teal/i.test(cls)) type = "success";
+        else if (/amber|yellow|orange/i.test(cls)) type = "warning";
+        else if (/blue|sky|indigo|brand/i.test(cls)) type = "info";
+
+        const t = THEMES[type];
+        shell.className = `mb-5 rounded-2xl border p-3.5 shadow-sm transition-all ${t.box}`;
+        iconEl.className = `w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${t.iconWrap}`;
+        iconEl.innerHTML = t.svg;
+        titleEl.className = `text-xs font-extrabold leading-tight ${t.titleColor}`;
+        titleEl.textContent = getTitle(type, text);
+
+        shell.classList.remove("hidden", "animate-alert-in", "animate-alert-shake");
+        void shell.offsetWidth;
+        shell.classList.add(t.anim);
+      }
+
+      closeBtn?.addEventListener("click", () => {
+        alertEl.classList.add("hidden");
+        shell.classList.add("hidden");
+      });
+
+      const observer = new MutationObserver(syncAlert);
+      observer.observe(alertEl, {
+        attributes: true,
+        attributeFilter: ["class", "style"],
+        childList: true,
+        subtree: true,
+        characterData: true
+      });
+      syncAlert();
+    })();
   </script>
   <script type="module" src="./js/regis.js"></script>
 </body>

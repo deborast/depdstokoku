@@ -156,8 +156,9 @@ function computeTotals() {
     if (adminFee > 0 && totalQty > 0) {
       if (idx === lastActiveStoreIdx) {
         allocatedAdmin = remainingAdminAll;
+        remainingAdminAll = 0;
       } else {
-        allocatedAdmin = Math.round(adminPerUnitExact * totalQty);
+        allocatedAdmin = Math.min(remainingAdminAll, Math.round(adminPerUnitExact * totalQty));
         remainingAdminAll = Math.max(0, remainingAdminAll - allocatedAdmin);
       }
     }
@@ -186,21 +187,28 @@ function computeTotals() {
       if (qty > 0) {
         if (itemIdx === lastActiveItemIdx) {
           allocatedShippingCost = remainingStoreShipping;
+          remainingStoreShipping = 0;
+
           allocatedItemAdmin = remainingStoreAdmin;
+          remainingStoreAdmin = 0;
         } else {
-          allocatedShippingCost = Math.round(shippingPerUnitExact * qty);
+          allocatedShippingCost = Math.min(
+            remainingStoreShipping,
+            Math.round(shippingPerUnitExact * qty)
+          );
           remainingStoreShipping = Math.max(0, remainingStoreShipping - allocatedShippingCost);
 
-          allocatedItemAdmin = Math.round(adminPerUnitExact * qty);
+          allocatedItemAdmin = Math.min(
+            remainingStoreAdmin,
+            Math.round(adminPerUnitExact * qty)
+          );
           remainingStoreAdmin = Math.max(0, remainingStoreAdmin - allocatedItemAdmin);
         }
       }
 
       const allocatedExtraCost = allocatedShippingCost + allocatedItemAdmin;
       const estimatedModalPerUnit =
-        qty > 0
-          ? Math.round(unitPrice + shippingPerUnitExact + adminPerUnitExact)
-          : unitPrice;
+        qty > 0 ? Math.round((subtotal + allocatedExtraCost) / qty) : unitPrice;
 
       const detail = {
         key: it.key,
@@ -208,8 +216,8 @@ function computeTotals() {
         qty,
         unitPrice,
         subtotal,
-        shippingPerUnit: qty > 0 ? shippingPerUnitRounded : 0,
-        adminPerUnit: qty > 0 ? adminPerUnitRounded : 0,
+        shippingPerUnit: qty > 0 ? Math.round(allocatedShippingCost / qty) : 0,
+        adminPerUnit: qty > 0 ? Math.round(allocatedItemAdmin / qty) : 0,
         allocatedShippingCost,
         allocatedAdminFee: allocatedItemAdmin,
         allocatedExtraCost,
@@ -751,6 +759,7 @@ export function initKulakan({ uid, storeId, showToast }) {
   };
 
   bindEventsOnce();
+  knownSuppliers.clear();
   resetKulakanForm();
 
   if (unsubProducts) unsubProducts();

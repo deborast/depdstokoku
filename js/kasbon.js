@@ -58,10 +58,17 @@ function formatDueDate(isoDate) {
   });
 }
 
+function getTodayLocalIso() {
+  const d = new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 function isOverdue(isoDate, status) {
   if (!isoDate || status === "lunas") return false;
-  const today = new Date().toISOString().slice(0, 10);
-  return isoDate < today;
+  return isoDate < getTodayLocalIso();
 }
 
 function fireLunasConfetti() {
@@ -123,28 +130,57 @@ function normalizeKasbon(id, raw = {}) {
       : raw.payments && typeof raw.payments === "object"
         ? Object.values(raw.payments)
         : [],
+    settledAt: raw.settledAt || null,
     createdAt: Number(raw.createdAt) || Date.now(),
     updatedAt: Number(raw.updatedAt) || Date.now()
   };
 }
 
 // --- Sinkronisasi Data Kasbon ke Transaksi Penjualan (node sales) ---
-async function syncSaleWithKasbon(item, nextPaidAmount, nextRemainingDebt, nextStatus, now) {
+async function syncSaleWithKasbon(
+  item,
+  { customerName = null, nextTotalDebt = null, nextPaidAmount, nextRemainingDebt, nextStatus, now }
+) {
   if (!ctx.uid || !ctx.storeId || !item.saleId) return;
   try {
-    await update(ref(db, `users/${ctx.uid}/storeData/${ctx.storeId}/sales/${item.saleId}`), {
+    const saleRef = ref(db, `users/${ctx.uid}/storeData/${ctx.storeId}/sales/${item.saleId}`);
+    const saleSnap = await get(saleRef);
+    if (!saleSnap.exists()) return;
+
+    const sale = saleSnap.val() || {};
+    const payload = {
       dpAmount: nextPaidAmount,
       remainingKasbon: nextRemainingDebt,
       kasbonStatus: nextStatus,
       kasbonSettledAt: nextStatus === "lunas" ? now : null,
       updatedAt: now
-    });
+    };
+
+    if (customerName) {
+      payload.customerName = customerName;
+    }
+
+    if (nextTotalDebt != null) {
+      const qty = Math.max(0, Number(sale.qty) || 0);
+      const totalCogs =
+        sale.totalCogs != null
+          ? Math.max(0, Number(sale.totalCogs) || 0)
+          : Math.max(0, (Number(sale.modalPerUnit) || 0) * qty);
+
+      payload.subtotal = nextTotalDebt;
+      if (qty > 0) {
+        payload.unitPrice = Math.round(nextTotalDebt / qty);
+      }
+      payload.profit = nextTotalDebt - totalCogs;
+    }
+
+    await update(saleRef, payload);
   } catch (err) {
     console.warn("Sinkronisasi penjualan kasbon gagal:", err);
   }
 }
 
-// --- Helper: Batalkan Penjualan Terkait & Kembalikan Stok FIFO ---
+// --- Helper: Batalkan Penjualan Terkait & Kembalikan Stok FIFO Akurat Per Batch ---
 async function cancelSaleAndRestoreStock(item) {
   const now = Date.now();
   const basePath = `users/${ctx.uid}/storeData/${ctx.storeId}`;
@@ -188,15 +224,51 @@ async function cancelSaleAndRestoreStock(item) {
           .filter((b) => (Number(b.qtyRemaining) || 0) > 0)
           .map((b) => ({ ...b }));
 
-        activeBatches.push({
-          batchId: `retur_${now}`,
-          supplier: (sale.batchSupplier || "Retur Kasbon").trim(),
-          modalPerUnit: Math.max(0, Number(sale.modalPerUnit) || Number(prod.buyPrice) || 0),
-          qtyInitial: qtyToRestore,
-          qtyRemaining: qtyToRestore,
-          source: `Batal Kasbon (${item.customerName})`,
-          createdAt: Number(sale.soldAt) || now
-        });
+        const consumedList = Array.isArray(sale.consumedBatches)
+          ? sale.consumedBatches
+          : sale.consumedBatches && typeof sale.consumedBatches === "object"
+            ? Object.values(sale.consumedBatches)
+            : [];
+
+        if (consumedList.length > 0) {
+          consumedList.forEach((cb, idx) => {
+            const restoreQty = Math.max(0, Number(cb.qty) || 0);
+            if (restoreQty <= 0) return;
+
+            const existingIdx = cb.batchId
+              ? activeBatches.findIndex((b) => b.batchId === cb.batchId)
+              : -1;
+
+            if (existingIdx >= 0) {
+              const nextRem = (Number(activeBatches[existingIdx].qtyRemaining) || 0) + restoreQty;
+              activeBatches[existingIdx].qtyRemaining = nextRem;
+              activeBatches[existingIdx].qtyInitial = Math.max(
+                Number(activeBatches[existingIdx].qtyInitial) || 0,
+                nextRem
+              );
+            } else {
+              activeBatches.push({
+                batchId: cb.batchId || `retur_${now}_${idx}`,
+                supplier: (cb.supplier || "Retur Kasbon").trim(),
+                modalPerUnit: Math.max(0, Number(cb.modalPerUnit) || 0),
+                qtyInitial: Math.max(restoreQty, Number(cb.qtyInitial) || restoreQty),
+                qtyRemaining: restoreQty,
+                source: cb.source || `Batal Kasbon (${item.customerName})`,
+                createdAt: Number(cb.createdAt) || Number(sale.soldAt) || now
+              });
+            }
+          });
+        } else {
+          activeBatches.push({
+            batchId: `retur_${now}`,
+            supplier: (sale.batchSupplier || "Retur Kasbon").trim(),
+            modalPerUnit: Math.max(0, Number(sale.modalPerUnit) || Number(prod.buyPrice) || 0),
+            qtyInitial: qtyToRestore,
+            qtyRemaining: qtyToRestore,
+            source: `Batal Kasbon (${item.customerName})`,
+            createdAt: Number(sale.soldAt) || now
+          });
+        }
 
         activeBatches.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
         const nextStock = activeBatches.reduce((sum, b) => sum + (Number(b.qtyRemaining) || 0), 0);
@@ -558,10 +630,18 @@ async function submitEditKasbon(e) {
       status: nextStatus,
       dueDate,
       note,
+      settledAt: nextStatus === "lunas" ? existing.settledAt || now : null,
       updatedAt: now
     });
 
-    await syncSaleWithKasbon(existing, clampedPaid, nextRemaining, nextStatus, now);
+    await syncSaleWithKasbon(existing, {
+      customerName,
+      nextTotalDebt,
+      nextPaidAmount: clampedPaid,
+      nextRemainingDebt: nextRemaining,
+      nextStatus,
+      now
+    });
 
     document.getElementById("modal-kasbon-edit")?.classList.add("hidden");
     ctx.showToast(`Data kasbon "${customerName}" diperbarui.`, "success");
@@ -655,7 +735,12 @@ async function submitPayKasbon(e) {
       updatedAt: now
     });
 
-    await syncSaleWithKasbon(item, nextPaid, nextRemaining, nextStatus, now);
+    await syncSaleWithKasbon(item, {
+      nextPaidAmount: nextPaid,
+      nextRemainingDebt: nextRemaining,
+      nextStatus,
+      now
+    });
 
     document.getElementById("modal-kasbon-pay")?.classList.add("hidden");
     activePayTarget = null;
@@ -715,7 +800,12 @@ async function confirmSettleKasbon(item) {
       updatedAt: now
     });
 
-    await syncSaleWithKasbon(item, item.totalDebt, 0, "lunas", now);
+    await syncSaleWithKasbon(item, {
+      nextPaidAmount: item.totalDebt,
+      nextRemainingDebt: 0,
+      nextStatus: "lunas",
+      now
+    });
 
     fireLunasConfetti();
     ctx.showToast(`Kasbon "${item.customerName}" telah LUNAS!`, "success");
@@ -741,11 +831,11 @@ async function confirmDeleteKasbon(item) {
             </p>
             <div class="rounded-xl bg-rose-50 border border-rose-200/80 p-3">
               <p class="font-bold text-rose-700">Batalkan Jual &amp; Kembalikan Stok</p>
-              <p class="text-[11px] text-rose-600/90 mt-0.5">Menghapus kasbon &amp; riwayat terjual (omzet/untung dibatalkan), lalu mengembalikan stok ke Inventaris.</p>
+              <p class="text-[11px] text-rose-600/90 mt-0.5">Menghapus kasbon &amp; riwayat terjual (omzet/untung dibatalkan), lalu mengembalikan stok ke lapisan FIFO Inventaris.</p>
             </div>
             <div class="rounded-xl bg-amber-50 border border-amber-200/80 p-3">
               <p class="font-bold text-amber-800">Hapus Kasbon Saja</p>
-              <p class="text-[11px] text-amber-700/90 mt-0.5">Hanya menghapus catatan piutang ini; barang tetap dianggap terjual &amp; stok tetap berkurang.</p>
+              <p class="text-[11px] text-amber-700/90 mt-0.5">Menghapus catatan piutang ini (status piutang di Rekap dianggap selesai); barang tetap terjual &amp; stok tetap berkurang.</p>
             </div>
           </div>
         `,
@@ -777,6 +867,13 @@ async function confirmDeleteKasbon(item) {
 
       if (res.isDenied) {
         try {
+          const now = Date.now();
+          await syncSaleWithKasbon(item, {
+            nextPaidAmount: item.totalDebt,
+            nextRemainingDebt: 0,
+            nextStatus: "lunas",
+            now
+          });
           await remove(ref(db, `users/${ctx.uid}/storeData/${ctx.storeId}/kasbon/${item.id}`));
           ctx.showToast(`Catatan kasbon "${item.customerName}" dihapus (penjualan tetap tercatat).`, "success");
         } catch (err) {

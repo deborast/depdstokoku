@@ -268,6 +268,7 @@ async function selectStore(store) {
     });
     localStorage.setItem("stokoku_active_store", store.id);
     localStorage.setItem("stokoku_active_store_name", store.name);
+    localStorage.setItem("stokoku_last_page", "dashboard");
     window.location.href = "app.html";
   } catch (err) {
     console.error("Select store error:", err);

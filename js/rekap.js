@@ -94,17 +94,21 @@ function normalizeSale(id, s = {}) {
       : Math.max(0, (Number(s.modalPerUnit) || 0) * qty);
   const profit = s.profit != null ? Number(s.profit) || 0 : subtotal - totalCogs;
   const paymentMethod = s.paymentMethod === "kasbon" ? "kasbon" : "tunai";
-  const dpAmount = paymentMethod === "kasbon" ? Math.max(0, Number(s.dpAmount) || 0) : subtotal;
-  const remainingKasbon =
+
+  const rawDp = paymentMethod === "kasbon" ? Math.max(0, Number(s.dpAmount) || 0) : subtotal;
+  const rawRemaining =
     paymentMethod === "kasbon"
-      ? Math.max(0, s.remainingKasbon != null ? Number(s.remainingKasbon) || 0 : subtotal - dpAmount)
+      ? Math.max(0, s.remainingKasbon != null ? Number(s.remainingKasbon) || 0 : subtotal - rawDp)
       : 0;
-  const kasbonStatus =
+  const isLunas = paymentMethod !== "kasbon" || s.kasbonStatus === "lunas" || rawRemaining <= 0;
+  const remainingKasbon = isLunas ? 0 : Math.min(subtotal, rawRemaining);
+  const kasbonStatus = isLunas ? "lunas" : "belum_lunas";
+  const paidAmount =
     paymentMethod === "kasbon"
-      ? s.kasbonStatus === "lunas" || remainingKasbon <= 0
-        ? "lunas"
-        : "belum_lunas"
-      : "lunas";
+      ? isLunas
+        ? subtotal
+        : Math.min(subtotal, Math.max(rawDp, subtotal - remainingKasbon))
+      : subtotal;
 
   return {
     id,
@@ -120,7 +124,7 @@ function normalizeSale(id, s = {}) {
     profit,
     paymentMethod,
     customerName: (s.customerName || "").trim(),
-    dpAmount: paymentMethod === "kasbon" ? Math.min(subtotal, dpAmount) : subtotal,
+    dpAmount: paidAmount,
     remainingKasbon,
     kasbonStatus,
     soldAt: Number(s.soldAt) || 0
