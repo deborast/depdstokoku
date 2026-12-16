@@ -1934,3 +1934,7 @@ export function stopInventaris() {
   if (unsubSales) unsubSales();
   if (unsubKasbon) unsubKasbon();
 }
+export function openProductDetailById(productId) {
+  const item = products.find((p) => p.id === productId);
+  if (item) openDetailModal(item);
+}

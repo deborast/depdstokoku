@@ -298,87 +298,166 @@
     <!-- Kontainer Halaman -->
     <main id="app-content" class="flex-1 px-4 md:px-8 py-6 w-full">
 
-      <!-- ==================== VIEW: DASHBOARD ==================== -->
-      <section id="view-dashboard" class="space-y-6">
-        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          <div class="bg-gradient-to-br from-[#2563EB] to-[#155DFC] text-white rounded-2xl p-5 shadow-[0_12px_28px_-10px_rgba(21,93,252,0.45)] flex items-start justify-between">
-            <div>
-              <p class="text-xs font-semibold text-blue-100">Paket Dikirim</p>
-              <p id="dash-paket-count" class="text-2xl font-extrabold mt-1.5">0</p>
-              <p class="text-[11px] font-medium text-blue-100/90 mt-2">Menunggu kedatangan</p>
+<!-- ==================== VIEW: DASHBOARD (DEP-12) ==================== -->
+        <section id="view-dashboard" class="space-y-6">
+          <!-- Banner Sambutan Cabang Aktif -->
+          <div class="rounded-3xl bg-gradient-to-r from-brand-600 via-indigo-600 to-violet-600 p-5 sm:p-6 text-white shadow-lg shadow-indigo-600/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="space-y-1">
+              <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 backdrop-blur-md text-[11px] font-bold text-indigo-50">
+                <span class="w-2 h-2 rounded-full bg-emerald-300 animate-pulse"></span>
+                <span>Cabang Aktif:</span>
+                <span id="dash-store-label" class="font-extrabold text-white">Memuat...</span>
+              </div>
+              <h2 class="text-lg sm:text-xl font-extrabold tracking-tight">Ringkasan Operasional Hari Ini</h2>
+              <p class="text-xs text-indigo-100/90">Pantau stok kritis, omzet harian, dan kiriman kulakan secara real-time.</p>
             </div>
-            <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm text-white flex items-center justify-center">
-              <i data-lucide="send" class="w-4 h-4"></i>
+
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <button type="button" data-dash-nav="kulakan"
+                class="h-10 px-4 rounded-xl bg-white text-brand-700 hover:bg-indigo-50 text-xs font-extrabold shadow-sm inline-flex items-center gap-1.5 transition">
+                <i data-lucide="shopping-cart" class="w-4 h-4"></i>
+                <span>Input Kulakan</span>
+              </button>
+              <button type="button" data-dash-nav="kasbon"
+                class="h-10 px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold inline-flex items-center gap-1.5 transition">
+                <i data-lucide="book-open" class="w-4 h-4"></i>
+                <span>Buku Kasbon</span>
+              </button>
             </div>
           </div>
 
-          <div class="bg-gradient-to-br from-[#F59E0B] to-[#EA580C] text-white rounded-2xl p-5 shadow-[0_12px_28px_-10px_rgba(245,158,11,0.45)] flex items-start justify-between">
-            <div>
-              <p class="text-xs font-semibold text-amber-100">Stok Menipis</p>
-              <p id="dash-lowstock-count" class="text-2xl font-extrabold mt-1.5">0</p>
-              <p class="text-[11px] font-medium text-amber-100/90 mt-2">Perlu segera restok</p>
-            </div>
-            <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm text-white flex items-center justify-center">
-              <i data-lucide="alert-triangle" class="w-4 h-4"></i>
-            </div>
-          </div>
+          <!-- 4 Kartu KPI -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <!-- KPI 1: Stok Menipis / Habis -->
+            <button type="button" data-dash-nav="inventaris"
+              class="group text-left rounded-2xl bg-gradient-to-br from-rose-500 via-red-500 to-orange-500 p-5 text-white shadow-md shadow-rose-500/20 hover:-translate-y-0.5 hover:shadow-lg transition-all">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <p class="text-[11px] font-bold uppercase tracking-wider text-rose-100">Stok Perlu Restok</p>
+                  <p id="dash-lowstock-count" class="text-3xl font-extrabold mt-1.5 tracking-tight">0</p>
+                </div>
+                <div class="w-11 h-11 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                  <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+                </div>
+              </div>
+              <p id="dash-lowstock-sub" class="text-xs text-rose-50/95 font-medium mt-3 truncate">Semua stok aman terkendali</p>
+            </button>
 
-          <div class="bg-gradient-to-br from-[#10B981] to-[#0D9488] text-white rounded-2xl p-5 shadow-[0_12px_28px_-10px_rgba(16,185,129,0.45)] flex items-start justify-between">
-            <div>
-              <p class="text-xs font-semibold text-emerald-100">Penjualan Hari Ini</p>
-              <p id="dash-sales-today" class="text-2xl font-extrabold mt-1.5">Rp 0</p>
-              <p id="dash-sales-count" class="text-[11px] font-medium text-emerald-100/90 mt-2">0 transaksi tercatat</p>
-            </div>
-            <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm text-white flex items-center justify-center">
-              <i data-lucide="trending-up" class="w-4 h-4"></i>
-            </div>
-          </div>
+            <!-- KPI 2: Penjualan Hari Ini -->
+            <button type="button" data-dash-nav="inventaris"
+              class="group text-left rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-600 p-5 text-white shadow-md shadow-emerald-600/20 hover:-translate-y-0.5 hover:shadow-lg transition-all">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-100">Penjualan Hari Ini</p>
+                  <p id="dash-sales-today" class="text-2xl sm:text-3xl font-extrabold mt-1.5 tracking-tight truncate">Rp 0</p>
+                </div>
+                <div class="w-11 h-11 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                  <i data-lucide="trending-up" class="w-5 h-5"></i>
+                </div>
+              </div>
+              <div class="flex items-center justify-between gap-2 mt-3 text-xs text-emerald-50/95 font-medium">
+                <span id="dash-sales-count" class="truncate">0 transaksi hari ini</span>
+                <span id="dash-profit-today" class="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-bold shrink-0">Untung Rp 0</span>
+              </div>
+            </button>
 
-          <div class="bg-gradient-to-br from-[#8B5CF6] to-[#6D28D9] text-white rounded-2xl p-5 shadow-[0_12px_28px_-10px_rgba(124,58,237,0.45)] flex items-start justify-between">
-            <div>
-              <p class="text-xs font-semibold text-violet-100">Total Jenis Barang</p>
-              <p id="dash-total-items" class="text-2xl font-extrabold mt-1.5">0</p>
-              <p id="dash-store-label" class="text-[11px] font-medium text-violet-100/90 mt-2">Di cabang aktif</p>
-            </div>
-            <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm text-white flex items-center justify-center">
-              <i data-lucide="package" class="w-4 h-4"></i>
-            </div>
-          </div>
-        </div>
+            <!-- KPI 3: Paket Dalam Perjalanan -->
+            <button type="button" data-dash-nav="paket"
+              class="group text-left rounded-2xl bg-gradient-to-br from-amber-500 via-orange-500 to-amber-600 p-5 text-white shadow-md shadow-amber-500/20 hover:-translate-y-0.5 hover:shadow-lg transition-all">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <p class="text-[11px] font-bold uppercase tracking-wider text-amber-100">Paket Berjalan</p>
+                  <p id="dash-paket-count" class="text-3xl font-extrabold mt-1.5 tracking-tight">0</p>
+                </div>
+                <div class="w-11 h-11 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                  <i data-lucide="truck" class="w-5 h-5"></i>
+                </div>
+              </div>
+              <p id="dash-paket-sub" class="text-xs text-amber-50/95 font-medium mt-3 truncate">Tidak ada paket aktif</p>
+            </button>
 
-        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-[0_6px_24px_-10px_rgba(15,23,42,0.08)] overflow-hidden">
-          <div class="px-6 py-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 class="text-base font-bold text-slate-900">Peringatan Stok</h2>
-              <p class="text-xs text-slate-500 mt-0.5">Barang yang stoknya di bawah atau sama dengan batas minimum</p>
-            </div>
-            <button id="btn-dash-to-inv" type="button"
-              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-sm shadow-brand-600/20 transition">
-              <span>Lihat Inventaris</span>
-              <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+            <!-- KPI 4: Total Barang Inventaris -->
+            <button type="button" data-dash-nav="inventaris"
+              class="group text-left rounded-2xl bg-gradient-to-br from-brand-600 via-indigo-600 to-violet-600 p-5 text-white shadow-md shadow-brand-600/20 hover:-translate-y-0.5 hover:shadow-lg transition-all">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <p class="text-[11px] font-bold uppercase tracking-wider text-indigo-100">Total Jenis Barang</p>
+                  <p id="dash-total-items" class="text-3xl font-extrabold mt-1.5 tracking-tight">0</p>
+                </div>
+                <div class="w-11 h-11 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                  <i data-lucide="boxes" class="w-5 h-5"></i>
+                </div>
+              </div>
+              <p id="dash-total-units-sub" class="text-xs text-indigo-100/95 font-medium mt-3 truncate">0 total unit di gudang</p>
             </button>
           </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse">
-              <thead>
-                <tr class="border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  <th class="py-3.5 px-6">Barang</th>
-                  <th class="py-3.5 px-4">Kategori</th>
-                  <th class="py-3.5 px-4">Stok Tersisa</th>
-                  <th class="py-3.5 px-4">Batas Minimum</th>
-                  <th class="py-3.5 px-4">Status</th>
-                  <th class="py-3.5 px-6 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody id="dash-warning-tbody" class="divide-y divide-slate-100 text-sm">
-                <tr>
-                  <td colspan="6" class="py-10 text-center text-xs text-slate-400">Memuat data stok...</td>
-                </tr>
-              </tbody>
-            </table>
+
+<!-- Panel Peringatan Stok & Rekomendasi Restok -->
+          <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <!-- Header Panel -->
+            <div class="p-5 sm:px-6 border-b border-slate-100 bg-gradient-to-r from-rose-50/70 via-white to-amber-50/40 flex flex-col gap-4">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-start gap-3.5">
+                  <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-500 to-orange-500 text-white shadow-md shadow-rose-500/25 flex items-center justify-center shrink-0">
+                    <i data-lucide="bell-ring" class="w-5 h-5"></i>
+                  </div>
+                  <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <h3 class="text-base font-extrabold text-slate-900">Peringatan Stok &amp; Rekomendasi Restok</h3>
+                      <span id="dash-warning-badge" class="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-extrabold">
+                        0 barang
+                      </span>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-0.5">Klik barang untuk melihat detail stok &amp; batch FIFO, atau klik Restok untuk langsung kulakan.</p>
+                  </div>
+                </div>
+
+                <button id="btn-dash-to-inv" type="button"
+                  class="h-9 px-4 rounded-xl border border-slate-200 bg-white hover:border-brand-300 hover:text-brand-600 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 shadow-2xs transition self-start sm:self-auto shrink-0">
+                  <span>Buka Inventaris</span>
+                  <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+
+              <!-- Filter Chips Catchy dengan Live Counter -->
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" data-dash-warn-filter="all"
+                  class="dash-warn-filter-btn px-3.5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-slate-800 to-slate-900 text-white shadow-sm inline-flex items-center gap-2 transition">
+                  <span>Semua</span>
+                  <span id="dash-warn-count-all" class="px-1.5 py-0.5 rounded-md bg-white/20 text-[10px] font-extrabold">0</span>
+                </button>
+
+                <button type="button" data-dash-warn-filter="habis"
+                  class="dash-warn-filter-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200/80 inline-flex items-center gap-2 transition">
+                  <span class="w-2 h-2 rounded-full bg-slate-500"></span>
+                  <span>Habis</span>
+                  <span id="dash-warn-count-habis" class="px-1.5 py-0.5 rounded-md bg-white text-slate-600 text-[10px] font-extrabold">0</span>
+                </button>
+
+                <button type="button" data-dash-warn-filter="kritis"
+                  class="dash-warn-filter-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 inline-flex items-center gap-2 transition">
+                  <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                  <span>Kritis</span>
+                  <span id="dash-warn-count-kritis" class="px-1.5 py-0.5 rounded-md bg-white text-rose-600 text-[10px] font-extrabold">0</span>
+                </button>
+
+                <button type="button" data-dash-warn-filter="menipis"
+                  class="dash-warn-filter-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 inline-flex items-center gap-2 transition">
+                  <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                  <span>Menipis</span>
+                  <span id="dash-warn-count-menipis" class="px-1.5 py-0.5 rounded-md bg-white text-amber-700 text-[10px] font-extrabold">0</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Daftar Kartu Peringatan Stok -->
+            <div id="dash-warning-list" class="p-4 sm:p-5 space-y-3 bg-slate-50/40">
+              <div class="py-10 text-center text-xs text-slate-400">
+                Memuat data peringatan stok...
+              </div>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
       <!-- ==================== VIEW: INPUT KULAKAN (US003 - DEP-5 & DEP-6) ==================== -->
       <section id="view-kulakan" class="hidden space-y-5 pb-32">
@@ -1937,6 +2016,6 @@
   <script>
     if (window.lucide) lucide.createIcons();
   </script>
-  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="js/app.js?v=3"></script>
 </body>
 </html>
