@@ -9,6 +9,7 @@
   <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -1070,8 +1071,257 @@
             </button>
           </div>
         </div>
-
       </section>
+
+        <!-- ==================== VIEW: REKAP FINANSIAL (DEP-13) ==================== -->
+        <section id="view-rekap" class="hidden space-y-6">
+          <!-- Header & Kontrol Filter Periode -->
+          <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-4">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div class="flex items-start gap-3.5">
+                <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-brand-600 via-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25 flex items-center justify-center shrink-0">
+                  <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+                </div>
+                <div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <h2 class="text-base sm:text-lg font-extrabold text-slate-900">Rekap Finansial &amp; Riwayat Jual</h2>
+                    <span id="rekap-period-label" class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">
+                      Bulan Ini
+                    </span>
+                  </div>
+                  <p class="text-xs text-slate-500 mt-0.5">Analisis omzet, modal FIFO, profit bersih, dan histori penjualan berdasarkan periode.</p>
+                </div>
+              </div>
+
+              <button id="btn-rekap-export-csv" type="button"
+                class="h-10 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold shadow-sm shadow-emerald-600/25 inline-flex items-center gap-2 transition self-start lg:self-auto shrink-0">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                <span>Export Excel</span>
+              </button>
+            </div>
+
+            <!-- Preset Periode + Custom Range -->
+            <div class="pt-4 border-t border-slate-100 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" data-rekap-preset="today"
+                  class="rekap-preset-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition">
+                  Hari Ini
+                </button>
+                <button type="button" data-rekap-preset="7d"
+                  class="rekap-preset-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition">
+                  7 Hari Terakhir
+                </button>
+                <button type="button" data-rekap-preset="month"
+                  class="rekap-preset-btn px-3.5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-brand-600 to-indigo-600 text-white shadow-sm shadow-brand-600/25 transition">
+                  Bulan Ini
+                </button>
+                <button type="button" data-rekap-preset="all"
+                  class="rekap-preset-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition">
+                  Semua Waktu
+                </button>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
+                  <span class="text-[11px] font-bold text-slate-400 uppercase">Dari</span>
+                  <input id="rekap-date-from" type="date"
+                    class="bg-transparent text-xs font-bold text-slate-800 focus:outline-none" />
+                </div>
+                <span class="text-xs font-bold text-slate-400">–</span>
+                <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
+                  <span class="text-[11px] font-bold text-slate-400 uppercase">Sampai</span>
+                  <input id="rekap-date-to" type="date"
+                    class="bg-transparent text-xs font-bold text-slate-800 focus:outline-none" />
+                </div>
+                <button id="btn-rekap-reset-date" type="button" title="Reset ke Bulan Ini"
+                  class="h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-600 inline-flex items-center gap-1 transition">
+                  <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                  <span>Reset</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4 Kartu KPI Finansial -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <!-- KPI 1: Total Omzet -->
+            <div class="rounded-2xl bg-gradient-to-br from-brand-600 via-indigo-600 to-violet-600 p-5 text-white shadow-md shadow-indigo-600/20">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="text-[11px] font-bold uppercase tracking-wider text-indigo-100">Total Omzet</p>
+                  <p id="rekap-kpi-omzet" class="text-2xl font-extrabold mt-1.5 tracking-tight truncate">Rp 0</p>
+                </div>
+                <div class="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                  <i data-lucide="wallet" class="w-5 h-5"></i>
+                </div>
+              </div>
+              <p id="rekap-kpi-omzet-sub" class="text-xs text-indigo-100/95 font-medium mt-3 truncate">0 transaksi · 0 unit terjual</p>
+            </div>
+
+            <!-- KPI 2: Total Modal / HPP FIFO -->
+            <div class="rounded-2xl bg-gradient-to-br from-slate-800 via-slate-800 to-slate-900 p-5 text-white shadow-md shadow-slate-900/15">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="text-[11px] font-bold uppercase tracking-wider text-slate-300">Total Modal (FIFO)</p>
+                  <p id="rekap-kpi-modal" class="text-2xl font-extrabold mt-1.5 tracking-tight truncate">Rp 0</p>
+                </div>
+                <div class="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
+                  <i data-lucide="layers" class="w-5 h-5"></i>
+                </div>
+              </div>
+              <p id="rekap-kpi-modal-sub" class="text-xs text-slate-300 font-medium mt-3 truncate">Rata² modal Rp 0 / transaksi</p>
+            </div>
+
+            <!-- KPI 3: Profit Bersih -->
+            <div class="rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-600 p-5 text-white shadow-md shadow-emerald-600/20">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-100">Profit Bersih</p>
+                  <p id="rekap-kpi-profit" class="text-2xl font-extrabold mt-1.5 tracking-tight truncate">Rp 0</p>
+                </div>
+                <div class="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                  <i data-lucide="trending-up" class="w-5 h-5"></i>
+                </div>
+              </div>
+              <div class="flex items-center justify-between gap-2 mt-3 text-xs text-emerald-50/95 font-medium">
+                <span id="rekap-kpi-profit-sub" class="truncate">Rata² Rp 0 / transaksi</span>
+                <span id="rekap-kpi-margin-badge" class="px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-extrabold shrink-0">Margin 0%</span>
+              </div>
+            </div>
+
+            <!-- KPI 4: Kas Masuk vs Piutang Kasbon -->
+            <div class="rounded-2xl bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 p-5 text-white shadow-md shadow-orange-500/20">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="text-[11px] font-bold uppercase tracking-wider text-amber-100">Uang Masuk (Tunai/DP)</p>
+                  <p id="rekap-kpi-cash" class="text-2xl font-extrabold mt-1.5 tracking-tight truncate">Rp 0</p>
+                </div>
+                <div class="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                  <i data-lucide="banknote" class="w-5 h-5"></i>
+                </div>
+              </div>
+              <p id="rekap-kpi-kasbon-sub" class="text-xs text-amber-50/95 font-medium mt-3 truncate">Sisa kasbon periode ini: Rp 0</p>
+            </div>
+          </div>
+
+          <!-- Grafik Tren & Top Produk -->
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            <!-- Grafik Omzet vs Profit -->
+            <div class="xl:col-span-8 bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6">
+              <div class="flex items-center justify-between gap-3 mb-4">
+                <div>
+                  <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Tren Omzet &amp; Profit Harian</h3>
+                  <p class="text-xs text-slate-400 mt-0.5">Perbandingan pendapatan kotor dan keuntungan bersih per hari</p>
+                </div>
+                <div class="flex items-center gap-3 text-[11px] font-bold">
+                  <span class="inline-flex items-center gap-1.5 text-brand-600">
+                    <span class="w-2.5 h-2.5 rounded-full bg-brand-600"></span> Omzet
+                  </span>
+                  <span class="inline-flex items-center gap-1.5 text-emerald-600">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Profit
+                  </span>
+                </div>
+              </div>
+
+              <div id="rekap-chart-container" class="w-full min-h-[260px]"></div>
+              <div id="rekap-chart-empty" class="hidden py-14 text-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/60">
+                <p class="text-xs font-bold text-slate-500">Belum ada data transaksi pada periode ini</p>
+                <p class="text-[11px] text-slate-400 mt-1">Ubah rentang tanggal atau catat penjualan dari menu Inventaris.</p>
+              </div>
+            </div>
+
+            <!-- Top Produk Terlaris -->
+            <div class="xl:col-span-4 bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6 flex flex-col">
+              <div class="mb-4">
+                <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Barang Paling Cuan</h3>
+                <p class="text-xs text-slate-400 mt-0.5">Peringkat berdasarkan profit bersih periode ini</p>
+              </div>
+              <div id="rekap-top-products" class="space-y-3 flex-1">
+                <div class="py-10 text-center text-xs text-slate-400">Memuat data...</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tabel Riwayat Penjualan -->
+          <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div class="p-5 sm:px-6 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Riwayat Penjualan</h3>
+                  <span id="rekap-filtered-count" class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">
+                    0 transaksi
+                  </span>
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5">Seluruh transaksi tunai dan kasbon sesuai filter periode aktif.</p>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2.5">
+                <!-- Filter Metode Bayar -->
+                <div class="flex items-center gap-1.5">
+                  <button type="button" data-rekap-pay="all"
+                    class="rekap-pay-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 text-white inline-flex items-center gap-1.5 transition">
+                    <span>Semua</span>
+                    <span id="rekap-pay-count-all" class="text-[10px] opacity-80">0</span>
+                  </button>
+                  <button type="button" data-rekap-pay="tunai"
+                    class="rekap-pay-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 inline-flex items-center gap-1.5 transition">
+                    <span>Tunai</span>
+                    <span id="rekap-pay-count-tunai" class="text-[10px] font-extrabold">0</span>
+                  </button>
+                  <button type="button" data-rekap-pay="kasbon"
+                    class="rekap-pay-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 inline-flex items-center gap-1.5 transition">
+                    <span>Kasbon</span>
+                    <span id="rekap-pay-count-kasbon" class="text-[10px] font-extrabold">0</span>
+                  </button>
+                </div>
+
+                <!-- Cari Riwayat -->
+                <div class="relative w-full sm:w-56">
+                  <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                  <input id="rekap-search" type="text" placeholder="Cari barang / pelanggan..."
+                    class="w-full h-9 pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 transition" />
+                </div>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="bg-slate-50/80 border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    <th class="py-3.5 pl-6 pr-3">Barang &amp; Batch FIFO</th>
+                    <th class="py-3.5 px-3">Qty</th>
+                    <th class="py-3.5 px-3">Modal (HPP)</th>
+                    <th class="py-3.5 px-3">Omzet</th>
+                    <th class="py-3.5 px-3">Profit</th>
+                    <th class="py-3.5 px-3">Pembayaran</th>
+                    <th class="py-3.5 pl-3 pr-6 text-right">Waktu</th>
+                  </tr>
+                </thead>
+                <tbody id="rekap-tbody" class="divide-y divide-slate-100 text-xs sm:text-sm">
+                  <tr>
+                    <td colspan="7" class="py-12 text-center text-xs text-slate-400">Memuat riwayat penjualan...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Pagination -->
+            <div id="rekap-pagination" class="hidden px-6 py-3.5 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between gap-3">
+              <p id="rekap-page-info" class="text-xs font-medium text-slate-500">Menampilkan 0 transaksi</p>
+              <div class="flex items-center gap-2">
+                <button id="btn-rekap-prev" type="button"
+                  class="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-600 disabled:opacity-40 transition">
+                  Prev
+                </button>
+                <span id="rekap-page-badge" class="text-xs font-extrabold text-slate-700 px-1.5">1 / 1</span>
+                <button id="btn-rekap-next" type="button"
+                  class="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-600 disabled:opacity-40 transition">
+                  Next
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
 
       <!-- ==================== VIEW: BUKU KASBON (DEP-10) ==================== -->
       <section id="view-kasbon" class="hidden space-y-5">
@@ -2016,6 +2266,6 @@
   <script>
     if (window.lucide) lucide.createIcons();
   </script>
-  <script type="module" src="js/app.js?v=3"></script>
+  <script type="module" src="js/app.js?v=4"></script>
 </body>
 </html>

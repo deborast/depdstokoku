@@ -27,6 +27,10 @@ import {
   initKasbon,
   stopKasbon
 } from "./kasbon.js";
+import {
+  initRekap,
+  stopRekap
+} from "./rekap.js?v=5";
 
 if (window.lucide) lucide.createIcons();
 
@@ -87,12 +91,29 @@ const WARNING_SEVERITY_ORDER = {
 
 let unsubscribePaket = null;
 let toastTimer = null;
+let pendingPaketCount = 0;
 
 const dashboardState = {
   products: [],
   sales: [],
   warningFilter: "all"
 };
+
+function syncPaketBadges() {
+  const isCollapsed = document.body.classList.contains("sidebar-collapsed");
+  const badgeFull = document.getElementById("badge-paket");
+  const badgeMini = document.getElementById("badge-paket-mini");
+
+  if (badgeFull) {
+    badgeFull.textContent = String(pendingPaketCount);
+    badgeFull.classList.toggle("opacity-40", pendingPaketCount === 0);
+  }
+  if (badgeMini) {
+    badgeMini.textContent = String(pendingPaketCount);
+    const showMini = isCollapsed && pendingPaketCount > 0;
+    badgeMini.style.setProperty("display", showMini ? "flex" : "none", "important");
+  }
+}
 
 function getPaletteForItem(name = "") {
   let hash = 0;
@@ -136,10 +157,12 @@ const btnToggleSidebar = document.getElementById("btn-toggle-sidebar");
 if (localStorage.getItem("stokoku_sidebar_collapsed") === "true") {
   document.body.classList.add("sidebar-collapsed");
 }
+syncPaketBadges();
 
 btnToggleSidebar?.addEventListener("click", () => {
   const isNowCollapsed = document.body.classList.toggle("sidebar-collapsed");
   localStorage.setItem("stokoku_sidebar_collapsed", String(isNowCollapsed));
+  syncPaketBadges();
 });
 
 // --- Mobile Drawer ---
@@ -170,9 +193,10 @@ function setActivePage(pageKey) {
   document.getElementById("view-kulakan")?.classList.toggle("hidden", pageKey !== "kulakan");
   document.getElementById("view-paket")?.classList.toggle("hidden", pageKey !== "paket");
   document.getElementById("view-inventaris")?.classList.toggle("hidden", pageKey !== "inventaris");
+  document.getElementById("view-rekap")?.classList.toggle("hidden", pageKey !== "rekap");
   document.getElementById("view-kasbon")?.classList.toggle("hidden", pageKey !== "kasbon");
 
-  const isPlaceholder = !["dashboard", "kulakan", "paket", "inventaris", "kasbon"].includes(pageKey);
+  const isPlaceholder = !["dashboard", "kulakan", "paket", "inventaris", "rekap", "kasbon"].includes(pageKey);
   document.getElementById("view-placeholder")?.classList.toggle("hidden", !isPlaceholder);
   if (isPlaceholder) {
     document.getElementById("placeholder-heading").textContent = `Halaman ${meta.title}`;
@@ -467,7 +491,6 @@ function renderDashboardWarningList() {
       </div>
     `;
 
-    // Klik kartu buka detail barang
     card.addEventListener("click", (e) => {
       if (e.target.closest("[data-dash-restock]")) return;
       openProductDetailById(p.id);
@@ -543,6 +566,7 @@ document.getElementById("btn-logout")?.addEventListener("click", async () => {
   stopKulakan();
   stopPaket();
   stopKasbon();
+  stopRekap();
   localStorage.removeItem("stokoku_active_store");
   localStorage.removeItem("stokoku_active_store_name");
   await signOut(auth);
@@ -571,24 +595,15 @@ function listenIncomingPackages(uid, storeId) {
       });
     }
 
-    const pendingCount = prosesCount + dikirimCount;
-    const badgeFull = document.getElementById("badge-paket");
-    const badgeMini = document.getElementById("badge-paket-mini");
+    pendingPaketCount = prosesCount + dikirimCount;
+    syncPaketBadges();
+
     const dashPaket = document.getElementById("dash-paket-count");
     const dashPaketSub = document.getElementById("dash-paket-sub");
-
-    if (badgeFull) {
-      badgeFull.textContent = String(pendingCount);
-      badgeFull.classList.toggle("opacity-40", pendingCount === 0);
-    }
-    if (badgeMini) {
-      badgeMini.textContent = String(pendingCount);
-      badgeMini.classList.toggle("hidden", pendingCount === 0);
-    }
-    if (dashPaket) dashPaket.textContent = String(pendingCount);
+    if (dashPaket) dashPaket.textContent = String(pendingPaketCount);
     if (dashPaketSub) {
       dashPaketSub.textContent =
-        pendingCount === 0
+        pendingPaketCount === 0
           ? "Tidak ada paket aktif"
           : `${prosesCount} diproses · ${dikirimCount} dikirim`;
     }
@@ -677,6 +692,12 @@ onAuthStateChanged(auth, async (user) => {
     });
 
     initKasbon({
+      uid: user.uid,
+      storeId: activeStoreId,
+      showToast
+    });
+
+    initRekap({
       uid: user.uid,
       storeId: activeStoreId,
       showToast
